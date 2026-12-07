@@ -13,3 +13,8 @@ __pycache__/
 *.raw
 out/
 frames/
+
+# ISP route: documentation stays local (measurement logs are large and
+# reference machine-specific paths; the driver sources and tools are tracked)
+isp/docs/
+isp/README.md
