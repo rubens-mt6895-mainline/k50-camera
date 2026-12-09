@@ -1192,6 +1192,15 @@ module_param(p_yuv_win_main, int, 0644);
 MODULE_PARM_DESC(p_yuv_win_main,
 	"K50: also emit the YUV 0x3780 window table into the MAIN CQ table");
 
+/* K50 (12-10): the vendor YUV page carries a 19-word block at 0x100 whose
+ * first word is 0x00000004 (the rest zero).  It is absent from every CQ table
+ * we emit and from every driver parameter, so it is emitted here behind a
+ * parameter, the same way p_yuv_win_main avoids touching the static table. */
+static int p_yuv_0100 = 0;
+module_param(p_yuv_0100, int, 0644);
+MODULE_PARM_DESC(p_yuv_0100,
+	"K50: also emit the vendor YUV page-5 0x100 block into the MAIN CQ table");
+
 static int p_yuv_win = 1;	/* yuv 0x3780 window table */
 module_param(p_yuv_win, int, 0644);
 static int p_yuv_misc = 1;	/* yuv 0x0060 MISC block */
@@ -4160,6 +4169,21 @@ geom2180_done:
 		}
 		if (!mtk_cq_append(&b, raw_base + 0x20000 + 0x3780,
 				   ctl, 54))
+			goto fail;
+	}
+
+	/* K50: vendor YUV page-5 0x100 block (19 words, first word 0x4). */
+	if (p_yuv_0100) {
+		static const u32 y100[19] = {
+			0x00000004, 0x00000000, 0x00000000, 0x00000000,
+			0x00000000, 0x00000000, 0x00000000, 0x00000000,
+			0x00000000, 0x00000000, 0x00000000, 0x00000000,
+			0x00000000, 0x00000000, 0x00000000, 0x00000000,
+			0x00000000, 0x00000000, 0x00000000, 0x00000000
+		};
+
+		if (!mtk_cq_append(&b, raw_base + 0x20000 + 0x100,
+				   y100, 19))
 			goto fail;
 	}
 
