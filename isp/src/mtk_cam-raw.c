@@ -12498,6 +12498,11 @@ static const struct component_ops mtk_yuv_component_ops = {
 	.unbind = mtk_yuv_component_unbind,
 };
 
+static int p_yuv_irq_dbg = 0;
+module_param(p_yuv_irq_dbg, int, 0644);
+MODULE_PARM_DESC(p_yuv_irq_dbg, "K50: log what the YUV IRQ sees (stat/SOF/int2/4/5)");
+static atomic_t rubens_yuv_irq_cnt = ATOMIC_INIT(0);
+
 static irqreturn_t mtk_irq_yuv(int irq, void *data)
 {
 	struct mtk_yuv_device *drvdata = (struct mtk_yuv_device *)data;
@@ -12521,6 +12526,21 @@ static irqreturn_t mtk_irq_yuv(int irq, void *data)
 		dev_dbg(dev, "YUV-INT:0x%x(err:0x%x) INT2/4/5 0x%x/0x%x/0x%x\n",
 			irq_status, err_status,
 			dma_done_status, drop_status, dma_ofl_status);
+
+	/* K50 (12-10): count what the YUV IRQ actually sees.  The vendor's YUV
+	 * bank never gets a frame-processing path in this port, so the first
+	 * question is whether the IRQ fires at all and whether SOF is asserted.
+	 */
+	if (p_yuv_irq_dbg) {
+		unsigned int n = atomic_inc_return(&rubens_yuv_irq_cnt);
+
+		if ((n % 20) == 1)
+			dev_info(dev,
+				 "RUBENS-YUVIRQ n=%u stat=0x%x(SOF=%u) int2=0x%x int4=0x%x int5=0x%x\n",
+				 n, irq_status,
+				 !!(irq_status & SOF_INT_ST),
+				 dma_done_status, drop_status, dma_ofl_status);
+	}
 
 	/* trace */
 	if (irq_status || dma_done_status)
