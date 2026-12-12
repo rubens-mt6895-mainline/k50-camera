@@ -350,6 +350,10 @@ CHECKS = [
     ("设备运维说明在（干净重启 / 熄屏 / 电量）",
      "grep -q 'mtk_ctx_watchdog' docs/K50_CAMERA_FINAL_STATUS.md && echo OPS-OK",
      [("has", "OPS-OK")], "docs/K50_CAMERA_FINAL_STATUS.md"),
+
+    ("帧率事实采集脚本在（一次启动收集全部数字）",
+     "sh -n tools/probe_frame_path.sh && grep -q '交付率' tools/probe_frame_path.sh && echo PROBE-OK",
+     [("has", "PROBE-OK")], "tools/probe_frame_path.sh"),
 ]
 
 
