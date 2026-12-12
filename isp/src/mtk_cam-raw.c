@@ -4922,6 +4922,14 @@ void apply_cq(struct mtk_raw_device *dev,
 	      unsigned int cq_size, unsigned int cq_offset,
 	      unsigned int sub_cq_size, unsigned int sub_cq_offset)
 {
+	{
+		static atomic_t _ac = ATOMIC_INIT(0);
+		int _n = atomic_inc_return(&_ac);
+
+		if (!(_n % 50))
+			dev_info(dev->dev, "RUBENS-APPCQ n=%d initial=%d\n", _n, initial);
+	}
+
 
 	/* note: legacy CQ just trigger 1st frame */
 	int trigger = USINGSCQ || initial;

@@ -2926,6 +2926,10 @@ MODULE_PARM_DESC(p_apply_on_done, "K50: apply a CQ only after the previous frame
  * A stalled pipe always shows the same thing - SOFs keep coming while
  * frame_done does not advance - so trigger on exactly that.
  */
+int p_fdcnt = 0;
+module_param(p_fdcnt, int, 0644);
+MODULE_PARM_DESC(p_fdcnt, "K50: report how often mtk_camsys_frame_done is entered");
+
 int p_nofd_kick = 0;
 module_param(p_nofd_kick, int, 0644);
 MODULE_PARM_DESC(p_nofd_kick, "K50: kick the pipe instead of a full stream restart");
@@ -3672,8 +3676,17 @@ static void mtk_camsys_raw_frame_start(struct mtk_raw_device *raw_dev,
 				if (atomic_inc_return(&_ap) > p_wait_first)
 					_to = 0;	/* warm-up over: no more waiting */
 			}
+			{
+				static atomic_t _rn = ATOMIC_INIT(0);
+
+				if (!(atomic_inc_return(&_rn) % 10))
+					dev_info(raw_dev->dev,
+						 "RUBENS-WAITREACH n=%d w=%d wl=%d\n",
+						 atomic_read(&_rn), p_fbc_wait, p_fbc_wait);
+			}
 			u32 _prev = 0xffffffff;
 			int _wl = p_fbc_wait;
+			ktime_t _wt0 = ktime_get();
 
 			if (p_wait_first >= 0) {
 				static atomic_t _ap = ATOMIC_INIT(0);
@@ -3708,6 +3721,16 @@ static void mtk_camsys_raw_frame_start(struct mtk_raw_device *raw_dev,
 					break;
 				}
 				msleep(1);
+			{
+				static atomic_t _wn = ATOMIC_INIT(0);
+				u64 _us = ktime_to_us(ktime_sub(ktime_get(), _wt0));
+				int _n = atomic_inc_return(&_wn);
+
+				if (!(_n % 30))
+					dev_info(raw_dev->dev,
+						 "RUBENS-WAITT n=%d iters=%d us=%llu\n",
+						 _n, p_fbc_wait, _us);
+			}
 			}
 			if (_to) {
 				atomic_inc(&rubens_c_fbcto);
@@ -5169,6 +5192,9 @@ void mtk_camsys_frame_done(struct mtk_cam_ctx *ctx,
 				  unsigned int pipe_id)
 {
 	atomic_inc(&rubens_c_fdone);
+	if (p_fdcnt && !(atomic_read(&rubens_c_fdone) % 50))
+		dev_info(ctx->cam->dev, "RUBENS-FDCNT n=%d seq=%u\n",
+			 atomic_read(&rubens_c_fdone), frame_seq_no);
 	struct mtk_cam_request *req;
 	struct mtk_cam_req_work *frame_done_work;
 	struct mtk_camsys_sensor_ctrl *camsys_sensor_ctrl = &ctx->sensor_ctrl;
