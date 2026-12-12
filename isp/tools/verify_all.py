@@ -358,6 +358,10 @@ CHECKS = [
     ("汇总文档给出「开机后第一件事」的实验与三分支判据",
      "grep -q 'CQRING n=1' docs/K50_CAMERA_FINAL_STATUS.md && echo HANDOFF-OK",
      [("has", "HANDOFF-OK")], "docs/K50_CAMERA_FINAL_STATUS.md"),
+
+    ("色彩一次性检查脚本在（采集→取回→统计→对照）",
+     "bash -n tools/color_capture.sh && grep -q 'hist_intersection' tools/color_capture.sh && echo COLORCAP-OK",
+     [("has", "COLORCAP-OK")], "tools/color_capture.sh"),
 ]
 
 
