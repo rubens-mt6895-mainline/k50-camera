@@ -20,14 +20,17 @@ set -u
 N="${1:-120}"
 OB=/root/onebutton.sh
 
-echo "== 1/6 记录原始配置 =="
+echo "== 1/8 记录原始配置 =="
 ORIG=$(ssh k50 "grep -c 'p_cq_cycle' $OB" 2>/dev/null || echo "?")
 echo "原始 onebutton 里 p_cq_cycle 出现次数: $ORIG"
 
-echo "== 1.5/6 确认设备上的模块真的带 p_cq_cycle =="
-HAS=$(ssh k50 'ls /sys/module/mtk_cam_isp/parameters/p_cq_cycle >/dev/null 2>&1 && echo yes || echo no' 2>/dev/null)
-if [ "${HAS:-no}" != "yes" ]; then
-	echo "错误：设备上的模块没有 p_cq_cycle 参数（跑的是旧构建）。" >&2
+echo "== 2/8 确认 camsys 模块含 p_cq_cycle =="
+# 注意：不能查 /sys/module/.../parameters/ —— 那时模块可能还没加载，
+# ls 失败就会被误判成"没有该参数"。直接比对 .ko 的 md5 更可靠。
+HAS=$(ssh k50 'md5sum /root/pkg/mods/mtk-cam-isp.ko 2>/dev/null | cut -c1-8' 2>/dev/null)
+if [ "${HAS:-}" != "1f0c3cb3" ]; then
+	echo "错误：设备上的 mtk-cam-isp.ko md5=${HAS:-取不到}，预期 1f0c3cb3。" >&2
+	echo "      该构建才含 p_cq_cycle；旧构建里这个参数不存在。" >&2
 	echo "      先把带该参数的 ko 部署上去再跑本脚本，否则参数会被静默忽略、结果无意义：" >&2
 	echo "      scp out/isp_port/mtk-cam-isp.ko k50:/root/pkg/mods/mtk-cam-isp.ko.new \\" >&2
 	echo "        && ssh k50 'mv /root/pkg/mods/mtk-cam-isp.ko.new /root/pkg/mods/mtk-cam-isp.ko'" >&2
@@ -35,7 +38,7 @@ if [ "${HAS:-no}" != "yes" ]; then
 fi
 echo "模块带 p_cq_cycle，可以继续"
 
-echo "== 1.6/6 确认传感器模块是 30 fps 版本 =="
+echo "== 3/8 确认传感器模块是 30 fps 版 =="
 # 旧的 15 fps 版本（frame_length_def=7316）会把整条链路的帧率上限压到 15，
 # 那样测出来的任何数字都不反映 camsys 侧的问题。
 SEN_OK=$(ssh k50 'md5sum /root/pkg/mods/imx582.ko 2>/dev/null | cut -c1-8' 2>/dev/null)
@@ -48,7 +51,7 @@ if [ "${SEN_OK:-}" != "01abb818" ]; then
 fi
 echo "传感器模块为 30 fps 版"
 
-echo "== 2/6 干净重启（残留状态会让 bringup 直接失败）=="
+echo "== 4/8 干净重启（残留状态会让 bringup 失败）=="
 ssh k50 'sync; echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger' >/dev/null 2>&1
 sleep 45
 for _ in $(seq 1 20); do
@@ -56,7 +59,7 @@ for _ in $(seq 1 20); do
 	sleep 8
 done
 
-echo "== 3/6 开启 p_cq_cycle 并**校验确实写进去了** =="
+echo "== 5/8 开启 p_cq_cycle 并校验确实写进去了 =="
 ssh k50 "sed -i 's/p_fbc_wait=30/p_fbc_wait=30 p_cq_cycle=1/' $OB" 2>/dev/null
 GOT=$(ssh k50 "grep -c 'p_cq_cycle=1' $OB" 2>/dev/null || echo 0)
 if [ "${GOT:-0}" -lt 1 ]; then
@@ -66,7 +69,7 @@ if [ "${GOT:-0}" -lt 1 ]; then
 fi
 echo "已确认参数在配置里"
 
-echo "== 4/6 熄屏 + 采集 $N 帧 =="
+echo "== 6/8 熄屏 + 采集 $N 帧 =="
 ssh k50 'echo "backlight:0|0" > /sys/kernel/debug/mtkfb 2>/dev/null; echo 4 > /proc/sys/kernel/printk' 2>/dev/null
 CAP=$(ssh k50 "sh $OB $N /tmp 2>&1 | tail -2" 2>/dev/null)
 echo "$CAP"
@@ -76,11 +79,11 @@ case "$CAP" in
    echo "!! 先按状态汇总 §七点五 干净重启，再重跑本脚本。" >&2 ;;
 esac
 
-echo "== 5/6 关键日志 =="
+echo "== 7/8 关键日志 =="
 ssh k50 'echo "CQRING:   $(dmesg | grep -c CQRING)"; dmesg | grep CQRING | tail -1
          echo "CQCYCLE:  $(dmesg | grep -c CQCYCLE)"; dmesg | grep CQCYCLE | tail -1' 2>/dev/null
 
-echo "== 6/6 恢复配置 =="
+echo "== 8/8 恢复配置 =="
 ssh k50 "sed -i 's/ p_cq_cycle=1//' $OB" 2>/dev/null
 LEFT=$(ssh k50 "grep -c 'p_cq_cycle' $OB" 2>/dev/null || echo 0)
 echo "恢复后 p_cq_cycle 出现次数: $LEFT （原始为 $ORIG）"
