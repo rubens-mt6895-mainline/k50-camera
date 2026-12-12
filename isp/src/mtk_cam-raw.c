@@ -2760,6 +2760,16 @@ module_param(p_tg_initial_only, int, 0644);
 MODULE_PARM_DESC(p_tg_initial_only, "K50: write the TG block only on the first compose");
 static int rubens_compose_seq;
 
+/* K50 (12-13): a re-opened stream reported frame_seq_no 0 on every
+ * frame_done (req(0) not found, 30/s), so every completion was dropped and
+ * the second open delivered nothing.  The hardware SEQ is written from this
+ * counter, which lives across streams; restart it with the stream.
+ */
+void rubens_reset_compose_seq(void)
+{
+	rubens_compose_seq = 0;
+}
+
 /* p_fseq_write: 1 = legacy constant 1 at REG_FRAME_SEQ_NUM (0x4994);
  * 2 = vendor-like incrementing frame sequence.  The vendor steady-state
  * table (logs/hyperos/tables/cq_template.txt row 149) writes 0x117b, then
@@ -4912,6 +4922,7 @@ void apply_cq(struct mtk_raw_device *dev,
 	      unsigned int cq_size, unsigned int cq_offset,
 	      unsigned int sub_cq_size, unsigned int sub_cq_offset)
 {
+
 	/* note: legacy CQ just trigger 1st frame */
 	int trigger = USINGSCQ || initial;
 	dma_addr_t main, sub;
@@ -6060,6 +6071,8 @@ static int reset_msgfifo(struct mtk_raw_device *dev)
 	return kfifo_init(&dev->msg_fifo, dev->msg_buffer, dev->fifo_size);
 }
 
+extern atomic_t rubens_c_fifo_drop;
+
 static int push_msgfifo(struct mtk_raw_device *dev,
 			struct mtk_camsys_irq_info *info)
 {
@@ -6067,6 +6080,7 @@ static int push_msgfifo(struct mtk_raw_device *dev,
 
 	if (unlikely(kfifo_avail(&dev->msg_fifo) < sizeof(*info))) {
 		atomic_set(&dev->is_fifo_overflow, 1);
+		atomic_inc(&rubens_c_fifo_drop);
 		return -1;
 	}
 
@@ -7105,6 +7119,99 @@ static void rubens_raw_mask_on_teardown(struct mtk_raw_device *raw_dev)
 			"pipeline down, masked RAW INT_EN(0x%x)\n", en);
 }
 
+/* K50 (12-12): count SOF at the IRQ entry, before any gating in the frame
+ * path.  This is the only way to tell whether the sensor really delivers SOF
+ * at ~13/s (the sensor is the bottleneck) or at ~30/s while the driver's frame
+ * path throws the rest away (the driver is the bottleneck).  The two call for
+ * completely different fixes, so measure instead of assuming.
+ */
+static int p_sof_rate = 0;
+module_param(p_sof_rate, int, 0644);
+MODULE_PARM_DESC(p_sof_rate, "K50: report the true IRQ-entry SOF rate");
+static atomic_t rubens_sof_in_cnt = ATOMIC_INIT(0);
+static unsigned long rubens_sof_in_t0;
+
+/* K50 (12-13): force REG_CTL_RAW_INT_EN from the STREAMON ioctl path.  Every
+ * other writer lives in the CQ-apply chain, and that chain itself needs the
+ * SOF interrupt: after a stream stop the register reads 0 and nothing re-arms
+ * it, so a second open delivers no frames at all (measured 0/1000).
+ */
+void rubens_raw_int_en_force(struct mtk_raw_device *dev)
+{
+	u32 ien = VS_INT_ST | SOF_INT_ST | TG_VS_INT_ORG_ST |
+		  HW_PASS1_DON_ST | SW_PASS1_DON_ST |
+		  DCIF_SOF_INT_EN | DCIF_SUB_SOF_INT_EN;
+
+	writel_relaxed(ien, dev->base + REG_CTL_RAW_INT_EN);
+	writel_relaxed(ien, dev->base_inner + REG_CTL_RAW_INT_EN);
+
+	/* The CAMCTL head must be identical on every stream, but MOD6_EN was
+	 * measured drifting from 0x08 to 0x00078008 between the first and the
+	 * second open (extra bits 15..18) - the only register that differed when
+	 * a re-opened stream delivered nothing.  Re-assert the whole head. */
+	writel_relaxed(p_ctl_en_raw ? (u32)p_ctl_en_raw :
+		       (p_imgo ? (u32)p_imgo_ctl_en : (u32)p_ctl_en),
+		       dev->base + 0x000);
+	writel_relaxed((u32)p_en2, dev->base + 0x004);
+	writel_relaxed((u32)p_head2, dev->base + 0x008);
+	writel_relaxed(0, dev->base + 0x00c);
+	writel_relaxed((u32)p_mod5, dev->base + 0x010);
+	writel_relaxed((u32)p_mod6, dev->base + 0x014);
+
+	/* Same class of bug as INT_EN/MOD6 above: vf_en is cleared on stop and
+	 * only re-armed from a path a re-opened stream never reaches, so every
+	 * SOF is dropped ("skip sof event when vf off", measured 54x during a
+	 * failed second open) and nothing ever starts a frame. */
+	if (p_vf_en && atomic_read(&dev->vf_en) == 0) {
+		atomic_set(&dev->vf_en, 1);
+		dev_info(dev->dev, "RUBENS-VFEN streamon: vf_en=1\n");
+	}
+
+	/* And CQ_THR0_CTL: teardown writes ~CQ_THR0_EN here, so a re-opened
+	 * stream leaves the CQ thread disabled and no descriptor is ever
+	 * fetched.  Re-enable it the same way stream_on() does. */
+	writel_relaxed(CQ_THR0_MODE_IMMEDIATE | CQ_THR0_EN,
+		       dev->base + REG_CQ_THR0_CTL);
+	writel_relaxed(CQ_THR0_MODE_IMMEDIATE | CQ_THR0_EN,
+		       dev->base + REG_CQ_SUB_THR0_CTL);
+
+	/* The SCQ start period is normally programmed by apply_cq(), which only
+	 * runs once a frame is under way - and a re-opened stream never gets
+	 * there because nothing re-arms the engine.  Program it here as well so
+	 * the CQ engine can start on its own. */
+	{
+		u32 tstamp = readl_relaxed(dev->base + REG_TG_TIME_STAMP_CNT);
+		u32 cq_en = readl_relaxed(dev->base + REG_CQ_EN);
+		u32 period;
+
+		if (tstamp == 0)
+			tstamp = 1;
+		period = SCQ_DEADLINE_MS * 1000 * SCQ_DEFAULT_CLK_RATE /
+			 (tstamp * 2);
+		writel_relaxed(period, dev->base + REG_SCQ_START_PERIOD);
+		writel_relaxed(cq_en | SCQ_EN, dev->base + REG_CQ_EN);
+	}
+
+	/* The CQ base address is only written from apply_cq(), which runs after a
+	 * frame is composed - so a re-opened stream is left pointing at the stale
+	 * value from stream-off (measured: 0x00000003, not a valid DMA address)
+	 * and the CQ engine never issues a single instruction.  Restore the last
+	 * descriptor we know the engine accepted. */
+	if (rubens_last_cq_main) {
+		writel_relaxed(dmaaddr_lsb(rubens_last_cq_main),
+			       dev->base + REG_CQ_THR0_BASEADDR);
+		writel_relaxed(dmaaddr_msb(rubens_last_cq_main),
+			       dev->base + REG_CQ_THR0_BASEADDR_MSB);
+	}
+
+	dev_info(dev->dev,
+		 "RUBENS-INTFORCE ien=0x%x readback=0x%x scqperiod=0x%x cqen=0x%x\n",
+		 ien, readl_relaxed(dev->base + REG_CTL_RAW_INT_EN),
+		 readl_relaxed(dev->base + REG_SCQ_START_PERIOD),
+		 readl_relaxed(dev->base + REG_CQ_EN));
+}
+EXPORT_SYMBOL(rubens_raw_int_en_force);
+
 static irqreturn_t mtk_irq_raw(int irq, void *data)
 {
 	struct mtk_raw_device *raw_dev = (struct mtk_raw_device *)data;
@@ -7122,6 +7229,30 @@ static irqreturn_t mtk_irq_raw(int irq, void *data)
 	dma_ofl_status	 = readl_relaxed(raw_dev->base + REG_CTL_RAW_INT5_STAT);
 	cq_done_status	 = readl_relaxed(raw_dev->base + REG_CTL_RAW_INT6_STAT);
 	cq2_done_status	 = readl_relaxed(raw_dev->base + REG_CTL_RAW_INT7_STAT);
+
+	if (p_sof_rate && (irq_status & SOF_INT_ST)) {
+		unsigned int n = atomic_inc_return(&rubens_sof_in_cnt);
+
+		if ((n % 30) == 1) {
+			unsigned long now = jiffies;
+
+			if (rubens_sof_in_t0) {
+				unsigned long dt = now - rubens_sof_in_t0;
+
+				{
+					extern atomic_t rubens_c_fstart,
+							rubens_c_fifo_drop;
+
+					dev_info(raw_dev->dev,
+						 "RUBENS-SOFRATE irq_sof=%u fstart=%d fifodrop=%d dt_ms=%lu\n",
+						 n, atomic_read(&rubens_c_fstart),
+						 atomic_read(&rubens_c_fifo_drop),
+						 jiffies_to_msecs(dt));
+				}
+			}
+			rubens_sof_in_t0 = now;
+		}
+	}
 
 	/*
 	 * RUBENS: the RAW gets only VSYNC and never a SOF, while the MRAW on the
@@ -7304,7 +7435,15 @@ static irqreturn_t mtk_irq_raw(int irq, void *data)
 			p_pll_dump_done = 1;
 			pr_info("RUBENS-PLL: use debugfs /sys/kernel/debug/mtk_cam_dbg/pll_status instead\n");
 		}
-		if (push_msgfifo(raw_dev, &irq_info) == 0)
+		/* K50 (12-12): a failed push means the FIFO is FULL, i.e. there is
+		 * a backlog waiting to be drained - and that is exactly when the
+		 * thread must run.  The old code woke the thread only on a
+		 * successful push, so once the FIFO filled up nothing woke the
+		 * consumer: it slept, the FIFO stayed full, and every further SOF
+		 * was dropped (measured: irq_sof 30/s, fstart 5/s, fifodrop 30/s).
+		 */
+		if (push_msgfifo(raw_dev, &irq_info) == 0 ||
+		    kfifo_len(&raw_dev->msg_fifo) >= sizeof(irq_info))
 			wake_thread = 1;
 	}
 
@@ -8003,6 +8142,12 @@ void rubens_selfheal_schedule(struct mtk_raw_device *d)
 	schedule_delayed_work(&rubens_selfheal_dwork, msecs_to_jiffies(20));
 }
 
+/* K50 (12-12): time the thread-IRQ loop so the 5/s consumption rate can be
+ * attributed to a phase instead of guessed.  Prints every 30 messages. */
+static int p_thr_tm = 0;
+module_param(p_thr_tm, int, 0644);
+MODULE_PARM_DESC(p_thr_tm, "K50: time the thread-IRQ loop (loop body vs isr_event)");
+
 static irqreturn_t mtk_thread_irq_raw(int irq, void *data)
 {
 	struct mtk_raw_device *raw_dev = (struct mtk_raw_device *)data;
@@ -8015,6 +8160,7 @@ static irqreturn_t mtk_thread_irq_raw(int irq, void *data)
 		dev_info(raw_dev->dev, "msg fifo overflow\n");
 
 	while (kfifo_len(&raw_dev->msg_fifo) >= sizeof(irq_info)) {
+		ktime_t _t0 = p_thr_tm ? ktime_get() : 0;
 		int len = kfifo_out(&raw_dev->msg_fifo, &irq_info, sizeof(irq_info));
 
 		WARN_ON(len != sizeof(irq_info));
@@ -8690,6 +8836,26 @@ static irqreturn_t mtk_thread_irq_raw(int irq, void *data)
 		mtk_camsys_isr_event(raw_dev->cam,
 				     CAMSYS_ENGINE_RAW, raw_dev->id,
 				     &irq_info);
+
+		if (p_thr_tm && _t0) {
+			static u64 _sum_loop, _max_loop;
+			static unsigned int _n;
+
+			u64 dt = ktime_to_ns(ktime_sub(ktime_get(), _t0));
+
+			_sum_loop += dt;
+			if (dt > _max_loop)
+				_max_loop = dt;
+			if ((++_n % 30) == 0) {
+				dev_info(raw_dev->dev,
+					 "RUBENS-THRTM n=%u avg_us=%llu max_us=%llu\n",
+					 _n, div_u64(_sum_loop, _n) / 1000,
+					 _max_loop / 1000);
+				_sum_loop = 0;
+				_max_loop = 0;
+				_n = 0;
+			}
+		}
 
 		/* Round 29 (plan A): per-frame CQ handshake.  Runs after the
 		 * dispatch above, so apply_cq() has already refreshed the

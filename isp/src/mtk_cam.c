@@ -171,6 +171,14 @@ atomic_t rubens_c_deq_calls = ATOMIC_INIT(0);
 atomic_t rubens_c_deq_match = ATOMIC_INIT(0);
 atomic_t rubens_c_deq_nojob = ATOMIC_INIT(0);
 atomic_t rubens_c_deq_fin = ATOMIC_INIT(0);
+/* K50 (12-12): frame_done stops at exactly CAM_CQ_BUF_NUM (80) frames - the
+ * CQ working-buffer pool size - which means the pool drains and the composer
+ * starves.  The dequeue path returns the buffer for del_job and for NO_REQ
+ * requests; the remaining branch only counts.  1 = return it there as well,
+ * so no frame can leak a working buffer. */
+static int p_deq_fin_all = 0;
+module_param(p_deq_fin_all, int, 0644);
+MODULE_PARM_DESC(p_deq_fin_all, "K50: also finish_cq_buf in the deq_nojob branch");
 
 /* FIXME for CIO pad id */
 #define MTK_CAM_CIO_PAD_SRC		PAD_SRC_RAW0
@@ -1214,6 +1222,12 @@ STOP_SCAN:
 				finish_cq_buf(s_data_mstream);
 		} else {
 			atomic_inc(&rubens_c_deq_nojob);
+			if (p_deq_fin_all) {
+				finish_cq_buf(s_data);
+				atomic_inc(&rubens_c_deq_fin);
+				if (s_data_mstream)
+					finish_cq_buf(s_data_mstream);
+			}
 		}
 
 		if (del_req && !(req->flags & MTK_CAM_REQ_FLAG_NO_REQ)) {
@@ -6029,20 +6043,46 @@ module_param(p_fifo_prefer, int, 0644);
 MODULE_PARM_DESC(p_fifo_prefer,
 	"K50 fps: 1=compose from the QBUF-order FIFO first, 0=using list first (legacy)");
 
+/* K50 (12-13): which branch does each compose call take?  smn only says "no
+ * buffer obtained", not why.  One counter per exit path.
+ */
+static atomic_t rb_cmp[6];
+static atomic_t rb_cmp_n;
+
 void mtk_cam_sof_compose(struct mtk_cam_ctx *ctx, void *raw_dev_p)
 {
+	int _n = atomic_inc_return(&rb_cmp_n);
+
+	if (ctx && !(_n % 100))
+		dev_info(ctx->cam->dev,
+			 "RUBENS-CMPBR n=%d param=%d water=%d pdnull=%d buffail=%d usefb=%d ok=%d free=%d ucnt=%d pcnt=%d ccnt=%d\n",
+			 _n, atomic_read(&rb_cmp[0]), atomic_read(&rb_cmp[1]),
+			 atomic_read(&rb_cmp[2]), atomic_read(&rb_cmp[3]),
+			 atomic_read(&rb_cmp[4]), atomic_read(&rb_cmp[5]),
+			 ({
+				struct list_head *_h = &ctx->buf_pool.cam_freelist.list;
+				struct list_head *_p; int _c = 0;
+				list_for_each(_p, _h) _c++;
+				_c;
+			 }), ctx->using_buffer_list.cnt,
+			 ctx->processing_buffer_list.cnt,
+			 ctx->composed_buffer_list.cnt);
 	struct mtk_cam_working_buf_entry *buf_entry = NULL;
 	struct mtk_cam_request_stream_data *s_data = NULL;
 	struct mtk_raw_device *raw_dev = raw_dev_p;
 
-	if (!ctx || !raw_dev || !p_sof_compose || !ctx->pipe || !ctx->pipe->enabled_raw)
+	if (!ctx || !raw_dev || !p_sof_compose || !ctx->pipe || !ctx->pipe->enabled_raw) {
+		atomic_inc(&rb_cmp[0]);
 		return;
+	}
 	/* K50: p_compose_low 低水位补货 —— 原来只在 ccnt==0 才补，导致 apply/reclaim
 	 * 把 composed 列表抽干的过程中 composer 全程缺位；实测 40 帧窗口里 3/12 个 boot
 	 * 停在此处（comp 冻结、pcnt=4、ccnt 掉到个位数后不再回升）。
 	 */
-	if (ctx->composed_buffer_list.cnt > rubens_p_compose_low)
+	if (ctx->composed_buffer_list.cnt > rubens_p_compose_low) {
+		atomic_inc(&rb_cmp[1]);
 		return;
+	}
 
 	/* K50: p_rearm_using 追加的是"裸"工作缓冲（s_data == NULL），它们只能
 	 * 当备用槽，compose 用不上；若它们排在 using 列表头部，compose 每帧都会
@@ -6065,6 +6105,8 @@ void mtk_cam_sof_compose(struct mtk_cam_ctx *ctx, void *raw_dev_p)
 			pd = NULL;
 		}
 		spin_unlock(&ctx->pending_s_data_list.lock);
+		if (!pd)
+			atomic_inc(&rb_cmp[2]);
 		if (pd) {
 			s_data = pd->s_data;
 			buf_entry = mtk_cam_working_buf_get(ctx);
@@ -6157,6 +6199,7 @@ void mtk_cam_sof_compose(struct mtk_cam_ctx *ctx, void *raw_dev_p)
 						 ctx->processing_buffer_list.cnt,
 						 atomic_read(&rubens_c_rearm_dead),
 						 ctx->pending_s_data_list.cnt);
+				atomic_inc(&rb_cmp[3]);
 				return;
 			}
 		} else {
@@ -8441,6 +8484,41 @@ int mtk_cam_ctx_stream_on(struct mtk_cam_ctx *ctx)
 	cam->streaming_ctx |= 1 << ctx->stream_id;
 
 	spin_unlock(&ctx->streaming_lock);
+
+	/* K50 (12-13): re-arm the RAW interrupt mask on every STREAMON.  The
+	 * CQ-apply chain, which holds the other writers, needs SOF, so once the
+	 * mask is cleared nothing can restore it and a re-opened stream yields
+	 * no frames at all (measured: 0/1000 on the second open).
+	 */
+	{
+		extern void rubens_raw_int_en_force(struct mtk_raw_device *dev);
+		extern void rubens_reset_compose_seq(void);
+		int _ri, _n = 0;
+
+		/* K50: the hardware frame SEQ and the software queues must restart
+		 * from the same point on every stream, otherwise the second open
+		 * reports req(0) and drops every completion. */
+		rubens_reset_compose_seq();
+		atomic_set(&ctx->enqueued_frame_seq_no, 0);
+		ctx->composed_frame_seq_no = 0;
+		atomic_set(&ctx->composed_delay_seq_no, 0);
+		ctx->working_request_seq = 0;
+		dev_info(cam->dev, "RUBENS-SEQRESET enq=0 comp=0\n");
+
+		/* used_raw_num is not reliable at this point, so walk every RAW
+		 * slot; the helper is a no-op cost on an idle pipe. */
+		for (_ri = 0; _ri < MTKCAM_SUBDEV_RAW_END -
+				     MTKCAM_SUBDEV_RAW_START; _ri++) {
+			struct device *_rd = cam->raw.devs[_ri];
+
+			if (_rd && dev_get_drvdata(_rd)) {
+				rubens_raw_int_en_force(dev_get_drvdata(_rd));
+				_n++;
+			}
+		}
+		dev_info(cam->dev, "RUBENS-STREAMHOOK raw_devs=%d used=%d\n",
+			 _n, ctx->used_raw_num);
+	}
 	if (need_dump_mem)
 		cam->debug_fs->ops->reinit(cam->debug_fs, ctx->stream_id);
 

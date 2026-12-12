@@ -49,6 +49,12 @@
 #define SENSOR_SET_STAGGER_RESERVED_MS  6
 
 
+/* K50 (12-13): defined here because mtk_cam-raw.c references them via extern
+ * (SOFRATE diagnostics and the msg-fifo drop counter).
+ */
+atomic_t rubens_c_fifo_drop = ATOMIC_INIT(0);
+atomic_t rubens_c_fstart = ATOMIC_INIT(0);
+
 #define STATE_NUM_AT_SOF 3
 #define INITIAL_DROP_FRAME_CNT 1
 #define STAGGER_SEAMLESS_DBLOAD_FORCE 1
@@ -2886,6 +2892,43 @@ int p_qd = 0;
 module_param(p_qd, int, 0644);
 MODULE_PARM_DESC(p_qd, "K50 fps: emit the RUBENS-QD heartbeat (expensive; default off)");
 module_param(p_sofdump, int, 0644);
+/* K50 (12-13): the FBC settle wait makes the frame period exactly
+ * p_fbc_wait * 8 ms (measured 3.87 fps at 30, ~8 fps at 10, dead below 6), yet
+ * the hardware finishes a frame in 0.6 ms.  Instead of blocking, only apply a
+ * new CQ when the previous frame has actually completed: each SOF that finds
+ * no new completion simply skips, so the apply rate self-matches the
+ * completion rate without any sleep in the interrupt path.
+ */
+/* K50 (12-13): let only the first N CQs through, then stop redirecting the
+ * IMGO base entirely.  If frames keep completing after that, the per-frame
+ * base redirect is what forces the long settle wait; if they stop, the
+ * redirect is not the problem.
+ */
+int p_apply_once = 0;
+module_param(p_apply_once, int, 0644);
+MODULE_PARM_DESC(p_apply_once, "K50: apply CQ only for the first N frames (0 = no limit)");
+
+int p_apply_on_done = 0;
+module_param(p_apply_on_done, int, 0644);
+MODULE_PARM_DESC(p_apply_on_done, "K50: apply a CQ only after the previous frame completed");
+
+/* K50 (12-13): the original settle predicate compares cnt with wcnt, which are
+ * different units, so it is always "busy" and every frame burns the full
+ * timeout.  p_fbc_settle instead samples the counters and stops as soon as they
+ * stop changing, i.e. when the DMA has really settled.
+ */
+/* K50 (12-13): is the settle wait only needed while the pipe warms up?  Wait
+ * for the first N applies, then stop waiting entirely and see whether frames
+ * still complete.
+ */
+int p_wait_first = -1;
+module_param(p_wait_first, int, 0644);
+MODULE_PARM_DESC(p_wait_first, "K50: only wait for the first N applies (-1 = always wait)");
+
+int p_fbc_settle = 0;
+module_param(p_fbc_settle, int, 0644);
+MODULE_PARM_DESC(p_fbc_settle, "K50: settle on unchanged FBC counters");
+
 int p_gate_n = 4;
 module_param(p_gate_n, int, 0644);
 int p_reclaim = 0;
@@ -3200,10 +3243,23 @@ static void mtk_camsys_raw_cq_done(struct mtk_raw_device *raw_dev,
 				   struct mtk_cam_ctx *ctx,
 				   unsigned int frame_seq_no_outer);
 
+/* K50 (12-13): dump the call path once, to find which of the two call sites
+ * actually drives frame_start (and, on a failed re-open, where it stops).
+ */
+int p_stack_once;
+module_param(p_stack_once, int, 0644);
+
 static void mtk_camsys_raw_frame_start(struct mtk_raw_device *raw_dev,
 				       struct mtk_cam_ctx *ctx,
 				       struct mtk_camsys_irq_info *irq_info)
 {
+	if (p_stack_once) {
+		static atomic_t _once = ATOMIC_INIT(0);
+
+		if (!atomic_xchg(&_once, 1))
+			dump_stack();
+	}
+
 	extern int p_rearm_using;
 	extern atomic_t rubens_c_rearm;
 	{
@@ -3513,6 +3569,27 @@ static void mtk_camsys_raw_frame_start(struct mtk_raw_device *raw_dev,
 		return;
 	}
 	RUBENS_SEG(4);
+
+	if (p_apply_once > 0) {
+		static atomic_t _n = ATOMIC_INIT(0);
+
+		if (atomic_inc_return(&_n) > p_apply_once) {
+			atomic_inc(&rubens_c_sof_gate);
+			return;		/* base redirect stopped on purpose */
+		}
+	}
+
+	if (p_apply_on_done) {
+		static atomic_t _last_fd = ATOMIC_INIT(-1);
+		int _cur = atomic_read(&rubens_c_fdone);
+
+		if (_cur == atomic_read(&_last_fd)) {
+			atomic_inc(&rubens_c_sof_gate);
+			return;		/* no new completion: skip this SOF */
+		}
+		atomic_set(&_last_fd, _cur);
+	}
+
 	/* apply next composed buffer */
 	spin_lock(&ctx->composed_buffer_list.lock);
 	if (list_empty(&ctx->composed_buffer_list.list)) {
@@ -3574,16 +3651,45 @@ static void mtk_camsys_raw_frame_start(struct mtk_raw_device *raw_dev,
 			 * guard now). */
 			if (p_fbc_wait <= 0)
 				_to = 0;
+
+			if (p_wait_first >= 0) {
+				static atomic_t _ap = ATOMIC_INIT(0);
+
+				if (atomic_inc_return(&_ap) > p_wait_first)
+					_to = 0;	/* warm-up over: no more waiting */
+			}
+			u32 _prev = 0xffffffff;
+			int _wl = p_fbc_wait;
+
+			if (p_wait_first >= 0) {
+				static atomic_t _ap = ATOMIC_INIT(0);
+
+				if (atomic_inc_return(&_ap) > p_wait_first)
+					_wl = 0;	/* warm-up over: skip the wait entirely */
+			}
+
 			for (_w = 0; _w < p_fbc_wait; _w++) {
 				int _pend = 0, _fc;
+				u32 _sig = 0;
+
+				if (_w >= _wl)
+					break;	/* warm-up over: skip the wait */
 				for (_fc = 0; _fc < 4; _fc++) {
 					u32 _c2 = readl_relaxed(raw_dev->base +
 						REG_FBC_CTL2(FBC_R1A_BASE, _fc));
+					_sig ^= _c2;
 					if (((_c2 & CNT_BIT_MASK) >> 16) !=
 					    ((_c2 & WCNT_BIT_MASK) >> 8))
 						_pend = 1;
 				}
-				if (!_pend) {
+				if (p_fbc_settle) {
+					/* counters unchanged since the last sample: settled */
+					if (_sig == _prev) {
+						_to = 0;
+						break;
+					}
+					_prev = _sig;
+				} else if (!_pend) {
 					_to = 0;
 					break;
 				}
