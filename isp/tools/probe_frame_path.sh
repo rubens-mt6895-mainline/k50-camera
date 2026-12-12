@@ -28,8 +28,18 @@ N="${1:-120}"
 MODDIR=${MODDIR:-/root/pkg/mods}
 OUT=/tmp/probe_$(date +%H%M%S).txt
 
-# 打开所有相关诊断参数（都只影响日志，不影响数据路径）
-PARAMS="p_qd=1 p_fdcnt=1 p_sof_rate=1 p_buftrace=0"
+# 生产参数必须沿用 onebutton.sh 里那一套（它是唯一验证过能出帧的配置），
+# 在此基础上叠加诊断开关。只传诊断参数会让 boot_cam 走默认值，很可能一帧都出不来。
+BASE_PARAMS=$(sed -n "s/^PARAMS=\"\(.*\)\"$/\1/p" /root/onebutton.sh 2>/dev/null | head -1)
+if [ -z "${BASE_PARAMS:-}" ]; then
+	echo "错误：没能从 /root/onebutton.sh 取到生产参数（PARAMS=... 那行）" >&2
+	echo "      不要只带诊断参数去 boot_cam，那样不会出帧。" >&2
+	exit 1
+fi
+echo "base params from onebutton.sh: ${#BASE_PARAMS} chars"
+
+# 叠加诊断开关（p_qd/p_fdcnt 只影响日志）
+PARAMS="$BASE_PARAMS p_qd=1 p_fdcnt=1 p_sof_rate=1"
 
 echo "=== K50 frame-path probe ===" > "$OUT"
 echo "date: $(date)" >> "$OUT"
