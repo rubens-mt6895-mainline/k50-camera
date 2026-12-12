@@ -366,6 +366,10 @@ CHECKS = [
     ("帧率实验脚本在（自校验参数写入 + 自动恢复）",
      "bash -n tools/try_cq_cycle.sh && grep -q '参数没写进 onebutton' tools/try_cq_cycle.sh && echo CQCYC-OK",
      [("has", "CQCYC-OK")], "tools/try_cq_cycle.sh"),
+
+    ("两个探针脚本都会检查采集是否真的成功",
+     "grep -q \"capture: \$(grep 'captured'\" tools/probe_frame_path.sh && grep -q '采集没有 captured 行' tools/try_cq_cycle.sh && echo CAPCHK-OK",
+     [("has", "CAPCHK-OK")], "tools/"),
 ]
 
 

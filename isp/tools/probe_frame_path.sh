@@ -60,6 +60,14 @@ echo "--- capture $N frames ---" >> "$OUT"
 timeout $((N / 2 + 120)) /root/v4l2cap /dev/video4 "$N" 4000 3000 BG10 8 /tmp/probe_frame.bin \
 	>> "$OUT" 2>&1
 
+# 采集是否真的成功 —— 失败时安静地产出"没有数字"的探测比不跑更糟
+if grep -q 'captured' "$OUT"; then
+	echo "capture: $(grep 'captured' "$OUT" | tail -1)" >> "$OUT"
+else
+	echo "!! WARNING: no 'captured' line - this probe result is not usable" >> "$OUT"
+	echo "!! WARNING: no 'captured' line - reboot cleanly and re-run" >&2
+fi
+
 sleep 1
 echo "--- dmesg summary ---" >> "$OUT"
 echo "FDCNT_lines: $(dmesg | grep -c 'RUBENS-FDCNT')" >> "$OUT"

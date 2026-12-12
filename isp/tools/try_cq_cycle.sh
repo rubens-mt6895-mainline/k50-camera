@@ -44,7 +44,13 @@ echo "已确认参数在配置里"
 
 echo "== 4/6 熄屏 + 采集 $N 帧 =="
 ssh k50 'echo "backlight:0|0" > /sys/kernel/debug/mtkfb 2>/dev/null; echo 4 > /proc/sys/kernel/printk' 2>/dev/null
-ssh k50 "sh $OB $N /tmp 2>&1 | tail -2"
+CAP=$(ssh k50 "sh $OB $N /tmp 2>&1 | tail -2" 2>/dev/null)
+echo "$CAP"
+case "$CAP" in
+*captured*c)  echo "采集有输出" ;;
+*) echo "!! 采集没有 captured 行 —— 这次结果不可用于判断修法。" >&2
+   echo "!! 先按状态汇总 §七点五 干净重启，再重跑本脚本。" >&2 ;;
+esac
 
 echo "== 5/6 关键日志 =="
 ssh k50 'echo "CQRING:   $(dmesg | grep -c CQRING)"; dmesg | grep CQRING | tail -1
