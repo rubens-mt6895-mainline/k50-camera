@@ -75,6 +75,103 @@ def to_png(path, rows):
         f.write(png)
 
 
+def read_gray_png(path):
+    """Read an 8-bit PNG (grey, RGB or RGBA) as luminance rows, no deps."""
+    d = open(path, "rb").read()
+    if d[:8] != b"\x89PNG\r\n\x1a\n":
+        raise SystemExit("not a PNG: %s" % path)
+    i = 8
+    w = h = None
+    idat = b""
+    ctype = 0
+    while i < len(d):
+        ln = struct.unpack(">I", d[i:i + 4])[0]
+        tag = d[i + 4:i + 8]
+        body = d[i + 8:i + 8 + ln]
+        if tag == b"IHDR":
+            w, h, depth, ctype = struct.unpack(">IIBB", body[:10])
+            if depth != 8:
+                raise SystemExit("only 8-bit PNG supported (%s)" % path)
+        elif tag == b"IDAT":
+            idat += body
+        i += 12 + ln
+    bpp = {0: 1, 2: 3, 6: 4}.get(ctype)
+    if bpp is None:
+        raise SystemExit("unsupported PNG colour type %d" % ctype)
+    raw = zlib.decompress(idat)
+    stride = w * bpp
+    rows, prev, j = [], bytearray(stride), 0
+    for _ in range(h):
+        ft = raw[j]; j += 1
+        line = bytearray(raw[j:j + stride]); j += stride
+        if ft == 1:            # Sub
+            for x in range(bpp, stride):
+                line[x] = (line[x] + line[x - bpp]) & 0xFF
+        elif ft == 2:          # Up
+            for x in range(stride):
+                line[x] = (line[x] + prev[x]) & 0xFF
+        elif ft == 3:          # Average
+            for x in range(stride):
+                a = line[x - bpp] if x >= bpp else 0
+                line[x] = (line[x] + ((a + prev[x]) >> 1)) & 0xFF
+        elif ft == 4:          # Paeth
+            for x in range(stride):
+                a = line[x - bpp] if x >= bpp else 0
+                c = prev[x - bpp] if x >= bpp else 0
+                b = prev[x]
+                pp = a + b - c
+                pa, pb, pc = abs(pp - a), abs(pp - b), abs(pp - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                line[x] = (line[x] + pr) & 0xFF
+        elif ft != 0:
+            raise SystemExit("unsupported PNG filter %d" % ft)
+        if bpp == 1:
+            rows.append(bytearray(line))
+        else:
+            # ITU-R BT.601 luma, integer
+            out = bytearray(w)
+            for x in range(w):
+                o = x * bpp
+                out[x] = (line[o] * 77 + line[o + 1] * 150 +
+                          line[o + 2] * 29) >> 8
+            rows.append(out)
+        prev = line
+    return rows
+
+
+def image_stats(rows):
+    n = sum(len(r) for r in rows)
+    tot = sum(sum(r) for r in rows)
+    hist = [0] * 16
+    for r in rows:
+        for v in r:
+            hist[v >> 4] += 1
+    mean = tot / n if n else 0.0
+    var = 0.0
+    for r in rows:
+        for v in r:
+            var += (v - mean) ** 2
+    var = var / n if n else 0.0
+    return {"mean": mean, "std": var ** 0.5, "hist": hist, "n": n}
+
+
+def compare(ours, theirs):
+    a = image_stats(ours)
+    b = image_stats(theirs)
+
+    def norm(h):
+        t = sum(h) or 1
+        return [x / t for x in h]
+
+    ha, hb = norm(a["hist"]), norm(b["hist"])
+    # histogram intersection: 1.0 == identical distribution
+    inter = sum(min(x, y) for x, y in zip(ha, hb))
+    print("ours   mean=%.1f std=%.1f n=%d" % (a["mean"], a["std"], a["n"]))
+    print("vendor mean=%.1f std=%.1f n=%d" % (b["mean"], b["std"], b["n"]))
+    print("hist_intersection=%.3f (1.000 = 完全一致)  mean_delta=%+.1f"
+          % (inter, a["mean"] - b["mean"]))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("frame")
@@ -84,6 +181,9 @@ def main():
     ap.add_argument("--y0", type=int, default=1200)
     ap.add_argument("--x0", type=int, default=1600)
     ap.add_argument("--stats", action="store_true")
+    ap.add_argument("--gain", type=float, default=1.0)
+    ap.add_argument("--gamma", type=float, default=0.45)
+    ap.add_argument("--compare", help="另一张 8-bit 灰度 PNG（如厂商图）")
     args = ap.parse_args()
 
     buf = open(args.frame, "rb").read()
@@ -96,6 +196,12 @@ def main():
     import math
     cast_r = 20 * math.log10(m["R"] / g) if m["R"] and g else 0.0
     cast_b = 20 * math.log10(m["B"] / g) if m["B"] and g else 0.0
+
+    if args.compare:
+        # our rows are 10-bit RAW (0..1023); scale to 8 bit to match a PNG
+        ours8 = [[v >> 2 for v in r] for r in rows]
+        compare(ours8, read_gray_png(args.compare))
+        return
 
     if args.stats or not args.out:
         print("bayer=BGGR r=%.1f g=%.1f b=%.1f r_gain=%.3f b_gain=%.3f "
@@ -119,7 +225,8 @@ def main():
             r = r1[2 * i + 1]
             # luminance from the quad, with the WB gains applied per channel
             val = (b * b_gain + gb + gr + r * r_gain) / 4.0
-            out[j][i] = max(0, min(255, int((val / 1023.0) ** 0.45 * 255)))
+            v2 = val * args.gain
+            out[j][i] = max(0, min(255, int(min(1.0, v2 / 1023.0) ** args.gamma * 255)))
 
     to_png(args.out, out)
     print("wrote %s (%dx%d) r_gain=%.3f b_gain=%.3f"
