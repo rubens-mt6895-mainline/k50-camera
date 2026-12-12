@@ -5933,6 +5933,20 @@ static int mtk_camsys_event_handle_raw(struct mtk_cam_device *cam,
 		 * target different buffers.  Modifies no CQ content. */
 		/* Skip when the normal path will apply its own CQ in this same
 		 * SOF, otherwise two different CQs land in one frame. */
+		/* Report the ring size once, even when it stays at 1: otherwise a
+		 * "no change" result cannot be told apart from "cycle never ran",
+		 * and the next experiment would be wasted. */
+		if (p_cq_cycle) {
+			static int _rep;
+
+			if (!_rep) {
+				_rep = 1;
+				dev_info(raw_dev->dev,
+					 "RUBENS-CQRING n=%d (1 means compose only ever produced one CQ)\n",
+					 rubens_cqring_n);
+			}
+		}
+
 		if (p_cq_cycle && rubens_cqring_n > 1 &&
 		    ctx->composed_buffer_list.cnt == 0) {
 			static unsigned int _ci;
