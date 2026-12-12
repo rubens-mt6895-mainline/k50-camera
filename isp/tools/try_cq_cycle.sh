@@ -24,6 +24,17 @@ echo "== 1/6 记录原始配置 =="
 ORIG=$(ssh k50 "grep -c 'p_cq_cycle' $OB" 2>/dev/null || echo "?")
 echo "原始 onebutton 里 p_cq_cycle 出现次数: $ORIG"
 
+echo "== 1.5/6 确认设备上的模块真的带 p_cq_cycle =="
+HAS=$(ssh k50 'ls /sys/module/mtk_cam_isp/parameters/p_cq_cycle >/dev/null 2>&1 && echo yes || echo no' 2>/dev/null)
+if [ "${HAS:-no}" != "yes" ]; then
+	echo "错误：设备上的模块没有 p_cq_cycle 参数（跑的是旧构建）。" >&2
+	echo "      先把带该参数的 ko 部署上去再跑本脚本，否则参数会被静默忽略、结果无意义：" >&2
+	echo "      scp out/isp_port/mtk-cam-isp.ko k50:/root/pkg/mods/mtk-cam-isp.ko.new \\" >&2
+	echo "        && ssh k50 'mv /root/pkg/mods/mtk-cam-isp.ko.new /root/pkg/mods/mtk-cam-isp.ko'" >&2
+	exit 1
+fi
+echo "模块带 p_cq_cycle，可以继续"
+
 echo "== 2/6 干净重启（残留状态会让 bringup 直接失败）=="
 ssh k50 'sync; echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger' >/dev/null 2>&1
 sleep 45
