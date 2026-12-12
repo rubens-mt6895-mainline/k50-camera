@@ -5883,6 +5883,18 @@ static int mtk_camsys_event_handle_raw(struct mtk_cam_device *cam,
 			if (_fd == _lfd) {
 				if (++_nofd >= (unsigned int)p_nofd_heal) {
 					_nofd = 0;
+					dev_info(raw_dev->dev,
+					 "RUBENS-STALL vf=%d stream=%d first_cq=%d comp=%d enq=%d pcnt=%d ccnt=%d ucnt=%d pend=%d appl=%d fdone=%d\n",
+					 atomic_read(&raw_dev->vf_en), ctx->streaming,
+					 ctx->is_first_cq_done,
+					 ctx->composed_frame_seq_no,
+					 atomic_read(&ctx->enqueued_frame_seq_no),
+					 ctx->processing_buffer_list.cnt,
+					 ctx->composed_buffer_list.cnt,
+					 ctx->using_buffer_list.cnt,
+					 ctx->pending_s_data_list.cnt,
+					 atomic_read(&rubens_c_sof_apply),
+					 atomic_read(&rubens_c_fdone));
 					pr_info("K50-SELFHEAL-NOFD scheduled\n");
 					if (p_nofd_kick) {
 						extern void rubens_raw_kick(struct mtk_raw_device *d);
