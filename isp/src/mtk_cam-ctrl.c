@@ -2921,6 +2921,19 @@ MODULE_PARM_DESC(p_apply_on_done, "K50: apply a CQ only after the previous frame
  * for the first N applies, then stop waiting entirely and see whether frames
  * still complete.
  */
+/* K50 (12-14): the existing self-heal triggers count streaks that do not
+ * accumulate in the stalled case, so a dead re-opened stream never healed.
+ * A stalled pipe always shows the same thing - SOFs keep coming while
+ * frame_done does not advance - so trigger on exactly that.
+ */
+int p_nofd_kick = 0;
+module_param(p_nofd_kick, int, 0644);
+MODULE_PARM_DESC(p_nofd_kick, "K50: kick the pipe instead of a full stream restart");
+
+int p_nofd_heal = 0;
+module_param(p_nofd_heal, int, 0644);
+MODULE_PARM_DESC(p_nofd_heal, "K50: restart the stream after N SOFs with no frame_done (0 = off)");
+
 int p_wait_first = -1;
 module_param(p_wait_first, int, 0644);
 MODULE_PARM_DESC(p_wait_first, "K50: only wait for the first N applies (-1 = always wait)");
@@ -3259,6 +3272,7 @@ static void mtk_camsys_raw_frame_start(struct mtk_raw_device *raw_dev,
 		if (!atomic_xchg(&_once, 1))
 			dump_stack();
 	}
+
 
 	extern int p_rearm_using;
 	extern atomic_t rubens_c_rearm;
@@ -5855,6 +5869,34 @@ static int mtk_camsys_event_handle_raw(struct mtk_cam_device *cam,
 	}
 
 	if (irq_info->irq_type & (1 << CAMSYS_IRQ_FRAME_START)) {
+		/* K50 (12-14): this is the one place a stalled pipe still reaches -
+		 * SOFs keep arriving while frame_done does not advance.  Trigger the
+		 * existing stream_off/on self-heal from here, before any of the
+		 * frame_start prerequisites can short-circuit it.
+		 */
+		if (p_selfheal > 0 && p_nofd_heal > 0) {
+			static unsigned int _lfd = ~0u;
+			static unsigned int _nofd;
+			unsigned int _fd = (unsigned int)
+				atomic_read(&rubens_c_sof_apply);
+
+			if (_fd == _lfd) {
+				if (++_nofd >= (unsigned int)p_nofd_heal) {
+					_nofd = 0;
+					pr_info("K50-SELFHEAL-NOFD scheduled\n");
+					if (p_nofd_kick) {
+						extern void rubens_raw_kick(struct mtk_raw_device *d);
+
+						rubens_raw_kick(raw_dev);
+					} else
+						rubens_selfheal_schedule(raw_dev);
+				}
+			} else {
+				_lfd = _fd;
+				_nofd = 0;
+			}
+		}
+
 		/* raw's SOF */
 		if (atomic_read(&raw_dev->vf_en) == 0) {
 			dev_info(raw_dev->dev, "skip sof event when vf off\n");

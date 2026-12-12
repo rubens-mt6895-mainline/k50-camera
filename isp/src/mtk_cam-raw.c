@@ -7136,6 +7136,19 @@ static unsigned long rubens_sof_in_t0;
  * SOF interrupt: after a stream stop the register reads 0 and nothing re-arms
  * it, so a second open delivers no frames at all (measured 0/1000).
  */
+/* K50 (12-14): a lighter recovery than stream_off/on for a stalled pipe.
+ * rubens_raw_int_en_force() already re-programs INT_EN, SCQ, the CAMCTL head
+ * and the CQ base - exactly the state we found missing on a re-open - so a
+ * stall can be kicked by re-running it instead of tearing the stream down.
+ */
+void rubens_raw_int_en_force(struct mtk_raw_device *dev);
+
+void rubens_raw_kick(struct mtk_raw_device *dev)
+{
+	rubens_raw_int_en_force(dev);
+	pr_info("K50-KICK re-programmed the pipe\n");
+}
+
 void rubens_raw_int_en_force(struct mtk_raw_device *dev)
 {
 	u32 ien = VS_INT_ST | SOF_INT_ST | TG_VS_INT_ORG_ST |
