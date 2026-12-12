@@ -602,10 +602,15 @@ static const struct imx582_mode imx582_modes[] = {
 		.line_length = 7872,
 		.frame_length_min = 3658,
 		/*
-		 * 15 fps by default: libcamera's software ISP does not keep up
-		 * with 12 Mpixel frames at 30 fps on the Redmi K50.
+		 * K50 fps (12-12): frame_length_def used to be 7316, which caps
+		 * the mode at 15 fps (the comment said libcamera's software ISP
+		 * could not keep up).  The hardware is not the limit: pixel_rate
+		 * is 864 MHz and frame_length_min is 3658, so VTS = 3658 gives
+		 * 7872 / 864e6 * 3658 = 33.3 ms = 30 fps exactly.  Keep the
+		 * minimum so the mode runs at its rated rate; anything that
+		 * cannot consume 30 fps can still throttle by exposure.
 		 */
-		.frame_length_def = 7316,
+		.frame_length_def = 3658,
 		.exposure_def = 3610,
 		.regs = imx582_4000x3000_regs,
 		.num_regs = ARRAY_SIZE(imx582_4000x3000_regs),
