@@ -1,0 +1,63 @@
+#!/bin/bash
+# 帧率实验：开启 p_cq_cycle 跑一次，报告结果，然后恢复配置
+#
+# 背景：管线实际上只跑一份 CQ，硬件因此反复写同一个缓冲，其余 7 个保持
+# "unwritten"，交付率被钉在 30/8 ≈ 3.75 fps（实测 4.00）。p_cq_cycle 的做法是
+# 把 compose 已经产出过的 CQ（各自指向不同缓冲）记下来，在每个 SOF 轮转重发，
+# 不修改任何 CQ 字节。
+#
+# 用法（在主机上）：
+#   ./tools/try_cq_cycle.sh            # 120 帧
+#   ./tools/try_cq_cycle.sh 60
+#
+# 判据见输出末尾的 CQRING 行：
+#   n=1  -> compose 只产出过一份 CQ，轮转没发生（先解决 compose 频率）
+#   n>1  -> 轮转发生了，再看交付率是否超过 4.00 fps
+#
+# 脚本结束时会自动把 p_cq_cycle 从 onebutton.sh 里去掉（生产配置应保持关闭）。
+
+set -u
+N="${1:-120}"
+OB=/root/onebutton.sh
+
+echo "== 1/6 记录原始配置 =="
+ORIG=$(ssh k50 "grep -c 'p_cq_cycle' $OB" 2>/dev/null || echo "?")
+echo "原始 onebutton 里 p_cq_cycle 出现次数: $ORIG"
+
+echo "== 2/6 干净重启（残留状态会让 bringup 直接失败）=="
+ssh k50 'sync; echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger' >/dev/null 2>&1
+sleep 45
+for _ in $(seq 1 20); do
+	ssh -o ConnectTimeout=5 -o BatchMode=yes k50 true 2>/dev/null && break
+	sleep 8
+done
+
+echo "== 3/6 开启 p_cq_cycle 并**校验确实写进去了** =="
+ssh k50 "sed -i 's/p_fbc_wait=30/p_fbc_wait=30 p_cq_cycle=1/' $OB" 2>/dev/null
+GOT=$(ssh k50 "grep -c 'p_cq_cycle=1' $OB" 2>/dev/null || echo 0)
+if [ "${GOT:-0}" -lt 1 ]; then
+	echo "错误：参数没写进 onebutton.sh（sed 没匹配到 p_fbc_wait=30）。" >&2
+	echo "      不要继续 — 否则采集会用默认配置，结果无意义。" >&2
+	exit 1
+fi
+echo "已确认参数在配置里"
+
+echo "== 4/6 熄屏 + 采集 $N 帧 =="
+ssh k50 'echo "backlight:0|0" > /sys/kernel/debug/mtkfb 2>/dev/null; echo 4 > /proc/sys/kernel/printk' 2>/dev/null
+ssh k50 "sh $OB $N /tmp 2>&1 | tail -2"
+
+echo "== 5/6 关键日志 =="
+ssh k50 'echo "CQRING:   $(dmesg | grep -c CQRING)"; dmesg | grep CQRING | tail -1
+         echo "CQCYCLE:  $(dmesg | grep -c CQCYCLE)"; dmesg | grep CQCYCLE | tail -1' 2>/dev/null
+
+echo "== 6/6 恢复配置 =="
+ssh k50 "sed -i 's/ p_cq_cycle=1//' $OB" 2>/dev/null
+LEFT=$(ssh k50 "grep -c 'p_cq_cycle' $OB" 2>/dev/null || echo 0)
+echo "恢复后 p_cq_cycle 出现次数: $LEFT （原始为 $ORIG）"
+
+echo
+echo "== 判读 =="
+echo "  上方 CQRING 行里的 n 值："
+echo "    n=1          -> compose 只产出一份 CQ，轮转未发生"
+echo "    n>1 + >4.00fps -> 修法成立"
+echo "    n>1 + 4.00fps  -> 硬件在帧起始锁存 CQ，需换寄存器路径"

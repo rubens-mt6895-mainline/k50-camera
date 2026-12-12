@@ -362,6 +362,10 @@ CHECKS = [
     ("色彩一次性检查脚本在（采集→取回→统计→对照）",
      "bash -n tools/color_capture.sh && grep -q 'hist_intersection' tools/color_capture.sh && echo COLORCAP-OK",
      [("has", "COLORCAP-OK")], "tools/color_capture.sh"),
+
+    ("帧率实验脚本在（自校验参数写入 + 自动恢复）",
+     "bash -n tools/try_cq_cycle.sh && grep -q '参数没写进 onebutton' tools/try_cq_cycle.sh && echo CQCYC-OK",
+     [("has", "CQCYC-OK")], "tools/try_cq_cycle.sh"),
 ]
 
 
