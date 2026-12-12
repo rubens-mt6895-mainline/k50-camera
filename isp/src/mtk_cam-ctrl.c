@@ -5931,7 +5931,10 @@ static int mtk_camsys_event_handle_raw(struct mtk_cam_device *cam,
 	if (irq_info->irq_type & (1 << CAMSYS_IRQ_FRAME_START)) {
 		/* K50 (12-15): issue a remembered CQ per SOF so consecutive frames
 		 * target different buffers.  Modifies no CQ content. */
-		if (p_cq_cycle && rubens_cqring_n > 1) {
+		/* Skip when the normal path will apply its own CQ in this same
+		 * SOF, otherwise two different CQs land in one frame. */
+		if (p_cq_cycle && rubens_cqring_n > 1 &&
+		    ctx->composed_buffer_list.cnt == 0) {
 			static unsigned int _ci;
 			struct rubens_cqref *r = &rubens_cqring[_ci % rubens_cqring_n];
 
