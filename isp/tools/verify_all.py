@@ -340,6 +340,16 @@ CHECKS = [
     ("色彩量化工具在",
      "test -f tools/color_align.py && echo COLOR-OK",
      [("has", "COLOR-OK")], "tools/color_align.py"),
+
+    ("帧率结论汇总文档在（单一入口）",
+     "test -f docs/K50_CAMERA_FINAL_STATUS.md && grep -q '帧率与停开流是同一个缺陷' docs/K50_CAMERA_FINAL_STATUS.md && echo SUMDOC-OK",
+     [("has", "SUMDOC-OK")], "docs/K50_CAMERA_FINAL_STATUS.md"),
+    ("帧率重构方案在（含正确值区公式）",
+     "grep -q 'values_end_iova' docs/K50_FPS_REFACTOR_PLAN.md && echo PLAN-OK",
+     [("has", "PLAN-OK")], "docs/K50_FPS_REFACTOR_PLAN.md"),
+    ("设备运维说明在（干净重启 / 熄屏 / 电量）",
+     "grep -q 'mtk_ctx_watchdog' docs/K50_CAMERA_FINAL_STATUS.md && echo OPS-OK",
+     [("has", "OPS-OK")], "docs/K50_CAMERA_FINAL_STATUS.md"),
 ]
 
 
