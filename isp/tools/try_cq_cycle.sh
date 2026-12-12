@@ -35,6 +35,19 @@ if [ "${HAS:-no}" != "yes" ]; then
 fi
 echo "模块带 p_cq_cycle，可以继续"
 
+echo "== 1.6/6 确认传感器模块是 30 fps 版本 =="
+# 旧的 15 fps 版本（frame_length_def=7316）会把整条链路的帧率上限压到 15，
+# 那样测出来的任何数字都不反映 camsys 侧的问题。
+SEN_OK=$(ssh k50 'md5sum /root/pkg/mods/imx582.ko 2>/dev/null | cut -c1-8' 2>/dev/null)
+if [ "${SEN_OK:-}" != "01abb818" ]; then
+	echo "!! 传感器模块 md5=${SEN_OK:-取不到}，预期 01abb818（30 fps 版）。" >&2
+	echo "!! 若跑的是旧版，帧率会被压到 15 fps，本次测量无意义：" >&2
+	echo "   scp out/sens/imx582.ko k50:/root/pkg/mods/imx582.ko.new \\" >&2
+	echo "     && ssh k50 'mv /root/pkg/mods/imx582.ko.new /root/pkg/mods/imx582.ko'" >&2
+	exit 1
+fi
+echo "传感器模块为 30 fps 版"
+
 echo "== 2/6 干净重启（残留状态会让 bringup 直接失败）=="
 ssh k50 'sync; echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger' >/dev/null 2>&1
 sleep 45
