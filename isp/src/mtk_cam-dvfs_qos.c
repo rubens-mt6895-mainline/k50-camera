@@ -541,7 +541,11 @@ void mtk_cam_qos_bw_calc(struct mtk_cam_ctx *ctx, unsigned long raw_dmas, bool f
 	unsigned int qos_port_id;
 	unsigned int ipi_fmt;
 	int i, j, pixel_bits, plane_factor;
-	unsigned long vblank, fps, height, PBW_MB_s, ABW_MB_s;
+	/* K50 (12-14): these were left uninitialised and only assigned inside
+	 * "if (ctx->sensor)".  In this port ctx->sensor is often NULL, so the
+	 * bandwidth below was computed from stack garbage - which throttles the
+	 * IMGO DMA far below what the pipe needs.  Default to the mode timing. */
+	unsigned long vblank = 0, fps = 30, height = 0, PBW_MB_s, ABW_MB_s;
 	unsigned int width_mbn = 0, height_mbn = 0;
 	unsigned int width_cpi = 0, height_cpi = 0;
 	bool is_raw_srt;
@@ -616,6 +620,11 @@ void mtk_cam_qos_bw_calc(struct mtk_cam_ctx *ctx, unsigned long raw_dmas, bool f
 			ipi_fmt = mtk_cam_get_img_fmt(vdev->active_fmt.fmt.pix_mp.pixelformat);
 			pixel_bits = mtk_cam_get_pixel_bits(ipi_fmt);
 			plane_factor = mtk_cam_get_fmt_size_factor(ipi_fmt);
+			/* K50: with ctx->sensor unset, height/vblank were never filled
+			 * in, so (vblank + height) collapsed the requested bandwidth to
+			 * zero.  Take the height from the stream format. */
+			if (!height)
+				height = vdev->active_fmt.fmt.pix_mp.height;
 			PBW_MB_s = vdev->active_fmt.fmt.pix_mp.width * fps *
 						(vblank + height) * pixel_bits *
 						plane_factor / 8 / 100;

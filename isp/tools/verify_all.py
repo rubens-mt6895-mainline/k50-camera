@@ -318,6 +318,28 @@ CHECKS = [
     ("12-02 夜场报告在（停开流回归 PASS）", "grep -q '停开流回归.*PASS' docs/ONDEVICE_20261202_NIGHT.md && echo NIGHT-OK", [("has", "NIGHT-OK")], "docs/ONDEVICE_20261202_NIGHT.md"),
     ("零帧 retire-过早假说已记录", "grep -q 'retire 过早' docs/ONDEVICE_20261202_NIGHT.md && echo ZF-OK", [("has", "ZF-OK")], "docs/ONDEVICE_20261202_NIGHT.md"),
     ("多 boot 统计脚本在", "test -f out/ondevice/fbc_batch.sh && echo FBCB-OK", [("has", "FBCB-OK")], "out/ondevice/fbc_batch.sh"),
+
+    ("停开流：STREAMON 复位 CAMCTL 头（MOD6_EN 漂移修复）",
+     "grep -q 'p_mod6, dev->base + 0x014' out/isp_port/drivers/media/platform/mtk-isp/camsys/isp7_1/cam/mtk_cam-raw.c && echo MOD6-OK",
+     [("has", "MOD6-OK")], "out/isp_port/drivers/media/platform/mtk-isp/camsys/isp7_1/cam/mtk_cam-raw.c"),
+    ("停开流：STREAMON 复位 vf_en",
+     "grep -q 'RUBENS-VFEN streamon' out/isp_port/drivers/media/platform/mtk-isp/camsys/isp7_1/cam/mtk_cam-raw.c && echo VFEN-OK",
+     [("has", "VFEN-OK")], "out/isp_port/drivers/media/platform/mtk-isp/camsys/isp7_1/cam/mtk_cam-raw.c"),
+    ("停开流：STREAMON 复位 CQ_THR0_CTL",
+     "grep -q 'CQ_THR0_MODE_IMMEDIATE | CQ_THR0_EN,' out/isp_port/drivers/media/platform/mtk-isp/camsys/isp7_1/cam/mtk_cam-raw.c && echo CQTHR-OK",
+     [("has", "CQTHR-OK")], "out/isp_port/drivers/media/platform/mtk-isp/camsys/isp7_1/cam/mtk_cam-raw.c"),
+    ("停开流：序号空间在 STREAMON 对齐",
+     "grep -q 'RUBENS-SEQRESET' out/isp_port/drivers/media/platform/mtk-isp/camsys/isp7_1/cam/mtk_cam.c && echo SEQRS-OK",
+     [("has", "SEQRS-OK")], "out/isp_port/drivers/media/platform/mtk-isp/camsys/isp7_1/cam/mtk_cam.c"),
+    ("停摆检测器在（SOF 有、apply 不动）",
+     "grep -q 'K50-SELFHEAL-NOFD' out/isp_port/drivers/media/platform/mtk-isp/camsys/isp7_1/cam/mtk_cam-ctrl.c && echo NOFD-OK",
+     [("has", "NOFD-OK")], "out/isp_port/drivers/media/platform/mtk-isp/camsys/isp7_1/cam/mtk_cam-ctrl.c"),
+    ("QoS 带宽变量已初始化（未定义行为修复）",
+     "grep -q 'vblank = 0, fps = 30, height = 0' out/isp_port/drivers/media/platform/mtk-isp/camsys/isp7_1/cam/mtk_cam-dvfs_qos.c && echo QOSINIT-OK",
+     [("has", "QOSINIT-OK")], "out/isp_port/drivers/media/platform/mtk-isp/camsys/isp7_1/cam/mtk_cam-dvfs_qos.c"),
+    ("色彩量化工具在",
+     "test -f tools/color_align.py && echo COLOR-OK",
+     [("has", "COLOR-OK")], "tools/color_align.py"),
 ]
 
 
