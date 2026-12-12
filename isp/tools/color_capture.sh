@@ -20,12 +20,26 @@ REF="${2:-logs/hyperos/s1.png}"
 TMP=/tmp/k50color.bin
 HOSTBIN=frames/color_capture.bin
 
-echo "== 1/4 熄屏 + 采集 =="
+echo "== 1/5 取生产参数 + 熄屏 =="
+# 必须用 onebutton.sh 里那套生产参数做 bringup：只跑 v4l2cap 而不 bringup
+# 会得到 0 帧，而那个失败看起来像设备问题。
+BASE_PARAMS=$(ssh k50 'sed -n "s/^PARAMS=\"\(.*\)\"$/\1/p" /root/onebutton.sh 2>/dev/null | head -1' 2>/dev/null)
+if [ -z "${BASE_PARAMS:-}" ]; then
+	echo "错误：取不到 /root/onebutton.sh 里的 PARAMS（设备在线吗？）" >&2
+	exit 1
+fi
+echo "生产参数 ${#BASE_PARAMS} 字符"
 ssh k50 'echo "backlight:0|0" > /sys/kernel/debug/mtkfb 2>/dev/null' 2>/dev/null
+
+echo "== 2/5 bringup =="
+ssh k50 "MODDIR=/root/pkg/mods STREAM=0 ISP_PARAMS='$BASE_PARAMS' sh /root/boot_cam.sh all >/tmp/color_bringup 2>&1" 2>/dev/null
+echo "sensor driver lines: $(ssh k50 'grep -c "sensor driver" /tmp/color_bringup' 2>/dev/null)"
+
+echo "== 3/5 采集 =="
 ssh k50 "timeout $((N / 2 + 120)) /root/v4l2cap /dev/video4 $N 4000 3000 BG10 8 $TMP 2>&1 | tail -2"
 
 echo
-echo "== 2/4 取回 =="
+echo "== 4/5 取回 =="
 mkdir -p "$(dirname "$HOSTBIN")"
 if scp -q "k50:$TMP" "$HOSTBIN" 2>/dev/null && [ -s "$HOSTBIN" ]; then
 	echo "ok: $HOSTBIN ($(stat -c%s "$HOSTBIN") bytes)"
@@ -35,12 +49,12 @@ else
 fi
 
 echo
-echo "== 3/4 完整性 + 通道统计 =="
+echo "== 5/5 完整性 + 通道统计 =="
 python3 tools/raw10_decode.py "$HOSTBIN" --check | tail -2
 python3 tools/color_align.py "$HOSTBIN" --stats
 
 echo
-echo "== 4/4 与参考图对照 =="
+echo "== 附：与参考图对照 =="
 if [ -f "$REF" ]; then
 	python3 tools/color_align.py "$HOSTBIN" --compare "$REF"
 	echo
