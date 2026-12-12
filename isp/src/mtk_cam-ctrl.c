@@ -2926,6 +2926,24 @@ MODULE_PARM_DESC(p_apply_on_done, "K50: apply a CQ only after the previous frame
  * A stalled pipe always shows the same thing - SOFs keep coming while
  * frame_done does not advance - so trigger on exactly that.
  */
+/* K50 (12-15): the pipe runs on essentially one CQ, so the hardware keeps
+ * writing the same buffer and the other queued buffers stay "unwritten"
+ * (~26 of 30 frames).  Rather than editing CQ content, remember the CQs that
+ * compose already produced (each points at a different vb2 buffer) and
+ * re-issue them in rotation at every SOF.  No CQ bytes are modified, so this
+ * cannot corrupt a descriptor.
+ */
+unsigned int p_cq_cycle;
+module_param(p_cq_cycle, uint, 0644);
+MODULE_PARM_DESC(p_cq_cycle, "K50: re-issue remembered CQs in rotation at every SOF");
+
+struct rubens_cqref {
+	dma_addr_t iova;
+	u32 size, off, ssize, soff;
+};
+struct rubens_cqref rubens_cqring[16];
+int rubens_cqring_n;
+
 int p_fdcnt = 0;
 module_param(p_fdcnt, int, 0644);
 MODULE_PARM_DESC(p_fdcnt, "K50: report how often mtk_camsys_frame_done is entered");
@@ -3783,6 +3801,22 @@ static void mtk_camsys_raw_frame_start(struct mtk_raw_device *raw_dev,
 			buf_entry->cq_desc_offset,
 			buf_entry->sub_cq_desc_size,
 			buf_entry->sub_cq_desc_offset);
+
+		if (p_cq_cycle && rubens_cqring_n < 16) {
+			int _i, _dup = 0;
+
+			for (_i = 0; _i < rubens_cqring_n; _i++)
+				if (rubens_cqring[_i].iova == base_addr)
+					_dup = 1;
+			if (!_dup) {
+				rubens_cqring[rubens_cqring_n].iova = base_addr;
+				rubens_cqring[rubens_cqring_n].size = buf_entry->cq_desc_size;
+				rubens_cqring[rubens_cqring_n].off = buf_entry->cq_desc_offset;
+				rubens_cqring[rubens_cqring_n].ssize = buf_entry->sub_cq_desc_size;
+				rubens_cqring[rubens_cqring_n].soff = buf_entry->sub_cq_desc_offset;
+				rubens_cqring_n++;
+			}
+		}
 
 		/* K50: vendor kprobe shows frame_start→apply_cq→cq_done all in
 		 * 0.2ms within the same IRQ thread.  Call cq_done synchronously
@@ -5895,6 +5929,21 @@ static int mtk_camsys_event_handle_raw(struct mtk_cam_device *cam,
 	}
 
 	if (irq_info->irq_type & (1 << CAMSYS_IRQ_FRAME_START)) {
+		/* K50 (12-15): issue a remembered CQ per SOF so consecutive frames
+		 * target different buffers.  Modifies no CQ content. */
+		if (p_cq_cycle && rubens_cqring_n > 1) {
+			static unsigned int _ci;
+			struct rubens_cqref *r = &rubens_cqring[_ci % rubens_cqring_n];
+
+			_ci++;
+			apply_cq(raw_dev, 0, r->iova, r->size, r->off,
+				 r->ssize, r->soff);
+			if (!(_ci % 60))
+				dev_info(raw_dev->dev,
+					 "RUBENS-CQCYCLE i=%u n=%d iova=%#llx\n",
+					 _ci, rubens_cqring_n, (u64)r->iova);
+		}
+
 		/* K50 (12-14): this is the one place a stalled pipe still reaches -
 		 * SOFs keep arriving while frame_done does not advance.  Trigger the
 		 * existing stream_off/on self-heal from here, before any of the
