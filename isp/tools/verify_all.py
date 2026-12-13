@@ -408,6 +408,10 @@ CHECKS = [
     ("CAMSV 双模式 15s 窗口实测数据已记录",
      "grep -q '4000×3000.*29.75 fps' docs/ONDEVICE_20261206_FPS.md && grep -q '56.61 fps' docs/ONDEVICE_20261206_FPS.md && echo CAMSV-DUAL-OK",
      [("has", "CAMSV-DUAL-OK")], "docs/ONDEVICE_20261206_FPS.md"),
+
+    ("CAMSV 脚本支持 1080p120 模式，且三模式达成率已记录",
+     "grep -q 'MODE\" = \"1080p' tools/camsv_up.sh && grep -q '115.54 fps' docs/ONDEVICE_20261206_FPS.md && echo CAMSV-3MODE-OK",
+     [("has", "CAMSV-3MODE-OK")], "tools/camsv_up.sh"),
 ]
 
 

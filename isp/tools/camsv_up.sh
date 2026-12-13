@@ -2,7 +2,8 @@
 # camsv_up.sh - K50 CAMSV 相机一键启动（模块栈 → 上电 → V4L2）
 #
 #   sh /root/camsv_up.sh            # 4000x3000 预览模式（约 29.8 fps）
-#   sh /root/camsv_up.sh 60fps      # 4000x2256 @60fps 模式（约 56.8 fps）
+#   sh /root/camsv_up.sh 60fps      # 4000x2256 @60fps 模式（约 56 fps）
+#   sh /root/camsv_up.sh 1080p      # 1920x1080 @120fps 模式（约 114 fps）
 #
 # 顺序是关键，漏一步就出不来帧：
 #   1) cam_* 电源/时钟栈  2) vb2 基础模块（zz_v80 不加载，漏了会 Unknown symbol）
@@ -38,7 +39,14 @@ rmmod cam_cap 2>/dev/null; sleep 1
 insmod /root/cam_cap.ko v4l2_enable=1 v4l2_bin=1 pipe_slots=3 pipeline=1 2>&1 | head -2
 sleep 2
 
-if [ "$MODE" = "60fps" ]; then
+if [ "$MODE" = "1080p" ]; then
+	echo "== 5. switch to 1920x1080 @120fps"
+	echo "mode custom2 1" > /proc/camcap 2>/dev/null
+	sleep 2
+	IMX582_MODE=custom2 python3 /root/imx582_bring.py >/tmp/camsv_1080.log 2>&1
+	grep -q "sensor_bring done" /tmp/camsv_1080.log && echo "   sensor table replayed" || echo "   !! sensor table failed"
+	W=1920; H=1080; PARM="--set-parm=120"; WANT=4147200
+elif [ "$MODE" = "60fps" ]; then
 	echo "== 5. switch to 4000x2256 @60fps"
 	echo "mode custom3 1" > /proc/camcap 2>/dev/null
 	sleep 2
