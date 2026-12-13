@@ -2961,6 +2961,15 @@ module_param(p_wait_first, int, 0644);
 MODULE_PARM_DESC(p_wait_first, "K50: only wait for the first N applies (-1 = always wait)");
 
 int p_fbc_settle = 0;
+/* K50 (12-16): record the IMGO write counter once per settle-poll iteration so
+ * the write *shape* inside one 240 ms frame is visible.  Clear once p_wcnt_nop
+ * frames have been traced. */
+int p_wcnt_trace = 0;
+module_param(p_wcnt_trace, int, 0644);
+MODULE_PARM_DESC(p_wcnt_trace, "K50: dump IMGO WCNT across one settle poll");
+#define RUBENS_WT_N 64
+static u32 rubens_wt[RUBENS_WT_N];
+static int rubens_wt_i;
 module_param(p_fbc_settle, int, 0644);
 MODULE_PARM_DESC(p_fbc_settle, "K50: settle on unchanged FBC counters");
 
@@ -3264,6 +3273,14 @@ atomic_t rubens_c_fd_head_pend = ATOMIC_INIT(0);
 atomic_t rubens_c_sof_enter = ATOMIC_INIT(0);
 atomic_t rubens_c_sof_drop = ATOMIC_INIT(0);
 atomic_t rubens_c_sof_nobuf = ATOMIC_INIT(0);
+/* K50 (12-16): when no composed CQ is available, point IMGO at a buffer we
+ * already know about and issue a minimal CQ instead of skipping the frame.
+ * Needs no s_data; rubens_qring (filled at QBUF, measured qr=8) supplies the
+ * addresses.  Off by default - this is the experiment, not the baseline.
+ */
+int p_imgo_apply;
+module_param(p_imgo_apply, int, 0644);
+MODULE_PARM_DESC(p_imgo_apply, "K50: build+apply an IMGO-only CQ when composed is empty");
 atomic_t rubens_c_sof_gate = ATOMIC_INIT(0);
 atomic_t rubens_c_sof_apply = ATOMIC_INIT(0);
 atomic_t rubens_c_sof_hdr = ATOMIC_INIT(0);
@@ -3288,6 +3305,26 @@ static void mtk_camsys_raw_frame_start(struct mtk_raw_device *raw_dev,
 				       struct mtk_cam_ctx *ctx,
 				       struct mtk_camsys_irq_info *irq_info)
 {
+	/* K50 (12-16): unconditional timing at the top of the frame-start path.
+	 * Deliberately placed on the very first statement so it cannot be skipped
+	 * by a branch, and it measures the interval BETWEEN calls - that alone
+	 * tells us whether a ~240 ms period lives inside this function or between
+	 * invocations. */
+	{
+		static s64 _k_last;
+		static unsigned int _k_n;
+
+		if (++_k_n % 10 == 0) {
+			s64 _now = ktime_to_us(ktime_get());
+
+			if (_k_last)
+				dev_info(raw_dev->dev,
+					 "RUBENS-FSDT n=%u dt_us=%lld\n",
+					 _k_n, (long long)(_now - _k_last));
+			_k_last = _now;
+		}
+	}
+
 	if (p_stack_once) {
 		static atomic_t _once = ATOMIC_INIT(0);
 
@@ -3308,6 +3345,7 @@ static void mtk_camsys_raw_frame_start(struct mtk_raw_device *raw_dev,
 		atomic_inc(&rubens_c_sof_enter);
 		extern atomic_t rubens_c_reclaim_zombie;
 		extern atomic_t rubens_c_sofmiss_nosd, rubens_c_sofmiss_cmp;
+		extern atomic_t rubens_qring_n;
 		extern atomic_t rubens_c_deq_calls, rubens_c_deq_match,
 				rubens_c_deq_nojob, rubens_c_deq_fin, rubens_c_rearm;
 		extern atomic_t rubens_c_retire;
@@ -3319,7 +3357,8 @@ static void mtk_camsys_raw_frame_start(struct mtk_raw_device *raw_dev,
 		/* dense heartbeat while a short capture window is running, sparse after */
 		if (p_qd && (++rubens_sof_cnt <= 24 || !(rubens_sof_cnt % 20)))
 			dev_info(raw_dev->dev,
-				 "RUBENS-QD sof=%u smn=%lu smc=%lu sofe=%d drop=%d nobuf=%d gate=%d appl=%d hdr=%d qbuf=%d try=%d run=%d tx=%d comp=%d cqfin=%d fdone=%d rcl=%d rcz=%d rearm=%d retire=%d uw=%d fdhead=%d fifo=%d fs=%d ord=%d pcnt=%d ccnt=%d ucnt=%d pend=%d pop=%d push=%d try=%d noctx=%d bnd=%d deqc=%d deqm=%d deqnj=%d deqf=%d imgo=%#x seq=%#x cqctl=%#x cqbase=%#x fbc=%#x/%#x/%#x/%#x wc=%d/%d p1=%#x i6=%#x i7=%#x sw=%#x\n",
+				 "RUBENS-QD qr=%d sof=%u smn=%lu smc=%lu sofe=%d drop=%d nobuf=%d gate=%d appl=%d hdr=%d qbuf=%d try=%d run=%d tx=%d comp=%d cqfin=%d fdone=%d rcl=%d rcz=%d rearm=%d retire=%d uw=%d fdhead=%d fifo=%d fs=%d ord=%d pcnt=%d ccnt=%d ucnt=%d pend=%d pop=%d push=%d try=%d noctx=%d bnd=%d deqc=%d deqm=%d deqnj=%d deqf=%d imgo=%#x seq=%#x cqctl=%#x cqbase=%#x fbc=%#x/%#x/%#x/%#x wc=%d/%d p1=%#x i6=%#x i7=%#x sw=%#x\n",
+				 atomic_read(&rubens_qring_n),
 				 rubens_sof_cnt,
 				 atomic_read(&rubens_c_sof_enter),
 				 atomic_read(&rubens_c_sof_drop),
@@ -3635,6 +3674,31 @@ static void mtk_camsys_raw_frame_start(struct mtk_raw_device *raw_dev,
 			irq_info->ts_ns / 1000);
 		spin_unlock(&ctx->composed_buffer_list.lock);
 		atomic_inc(&rubens_c_sof_nobuf);
+		{
+			extern int p_imgo_apply;
+			extern dma_addr_t rubens_qring[16];
+			extern atomic_t rubens_qring_n;
+			extern unsigned int rubens_w, rubens_h;
+			extern int rubens_apply_imgo_only(struct mtk_cam_ctx *,
+					struct mtk_raw_device *, dma_addr_t,
+					u32, u32, u32);
+
+			if (p_imgo_apply && atomic_read(&rubens_qring_n) > 0) {
+				static unsigned int _ai;
+				unsigned int _qn = atomic_read(&rubens_qring_n);
+				dma_addr_t _da = rubens_qring[_ai % _qn];
+
+				_ai++;
+				if (rubens_apply_imgo_only(ctx, raw_dev, _da,
+							   rubens_w, rubens_h, 0) > 0) {
+					atomic_inc(&rubens_c_sof_apply);
+					if (!(_ai % 60))
+						dev_info(raw_dev->dev,
+							 "RUBENS-IMGOAPPLY i=%u n=%u daddr=%#llx\n",
+							 _ai, _qn, (u64)_da);
+				}
+			}
+		}
 		/* K50: after teardown the state can already be gone; the
 		 * original deref here participated in the Round 21 oops. */
 		if (current_state) {
@@ -3738,7 +3802,26 @@ static void mtk_camsys_raw_frame_start(struct mtk_raw_device *raw_dev,
 					_to = 0;
 					break;
 				}
+				if (p_wcnt_trace && rubens_wt_i < RUBENS_WT_N)
+					rubens_wt[rubens_wt_i++] =
+						(readl_relaxed(raw_dev->base +
+						 REG_FBC_CTL2(FBC_R1A_BASE, 0)) &
+						 WCNT_BIT_MASK) >> 8;
 				msleep(1);
+			if (p_wcnt_trace && rubens_wt_i > 0) {
+				char _b[320];
+				int _k, _o = 0;
+
+				_o += scnprintf(_b + _o, sizeof(_b) - _o,
+						"RUBENS-WTRACE n=%d us=%llu:", rubens_wt_i,
+						ktime_to_us(ktime_sub(ktime_get(), _wt0)));
+				for (_k = 0; _k < rubens_wt_i && _o < 280; _k++)
+					_o += scnprintf(_b + _o, sizeof(_b) - _o, " %u",
+							rubens_wt[_k]);
+				dev_info(raw_dev->dev, "%s\n", _b);
+				rubens_wt_i = 0;
+				p_wcnt_trace = 0;
+			}
 			{
 				static atomic_t _wn = ATOMIC_INIT(0);
 				u64 _us = ktime_to_us(ktime_sub(ktime_get(), _wt0));
@@ -5957,8 +6040,9 @@ static int mtk_camsys_event_handle_raw(struct mtk_cam_device *cam,
 				 r->ssize, r->soff);
 			if (!(_ci % 60))
 				dev_info(raw_dev->dev,
-					 "RUBENS-CQCYCLE i=%u n=%d iova=%#llx\n",
-					 _ci, rubens_cqring_n, (u64)r->iova);
+					"RUBENS-CQCYCLE i=%u n=%d iova=%#llx seq=%#x\n",
+					_ci, rubens_cqring_n, (u64)r->iova,
+					readl_relaxed(raw_dev->base + 0x4994));
 		}
 
 		/* K50 (12-14): this is the one place a stalled pipe still reaches -

@@ -355,8 +355,8 @@ CHECKS = [
      "sh -n tools/probe_frame_path.sh && grep -q '交付率' tools/probe_frame_path.sh && echo PROBE-OK",
      [("has", "PROBE-OK")], "tools/probe_frame_path.sh"),
 
-    ("汇总文档给出「开机后第一件事」的实验与三分支判据",
-     "grep -q 'CQRING n=1' docs/K50_CAMERA_FINAL_STATUS.md && echo HANDOFF-OK",
+    ("汇总文档指向已证伪方案的替代路径（预建 CQ）",
+     "grep -q '不要先试' docs/K50_CAMERA_FINAL_STATUS.md && grep -q 'CQRING n=8' tools/../docs/K50_FPS_REFACTOR_PLAN.md && echo HANDOFF-OK",
      [("has", "HANDOFF-OK")], "docs/K50_CAMERA_FINAL_STATUS.md"),
 
     ("色彩一次性检查脚本在（采集→取回→统计→对照）",

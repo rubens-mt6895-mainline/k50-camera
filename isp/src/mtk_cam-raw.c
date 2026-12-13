@@ -1515,8 +1515,73 @@ static void rubens_fill_imgo_regs(u32 *im, u32 w, u32 h, u32 fourcc,
 	im[9] = (u32)p_imgo_con1;
 }
 
+
+/* K50 (12-16): issue a CQ whose only per-frame content is the IMGO block,
+ * pointing at a buffer we already know about.  This is the escape hatch from
+ * the starvation loop: frame_start currently finds composed_buffer_list empty
+ * on every single frame (measured: sofmiss_nosd == sof), so nothing is ever
+ * applied, the hardware replays one stale CQ, and only one buffer is written.
+ * The addresses are known before streaming starts (v4l2cap queues all eight
+ * buffers first, and rubens_qring reports qr=8), so this path needs no s_data.
+ */
+extern struct mtk_cam_working_buf_entry *
+mtk_cam_working_buf_get(struct mtk_cam_ctx *ctx);
+extern void apply_cq(struct mtk_raw_device *dev, int initial, dma_addr_t cq_addr,
+		     unsigned int cq_size, unsigned int cq_offset,
+		     unsigned int sub_cq_size, unsigned int sub_cq_offset);
+
+int rubens_apply_imgo_only(struct mtk_cam_ctx *ctx, struct mtk_raw_device *dev,
+			   dma_addr_t daddr, u32 w, u32 h, u32 fourcc)
+{
+	struct mtk_cam_working_buf_entry *e;
+	struct mtk_cq_builder b;
+	struct resource *res;
+	u32 raw_base, im[10];
+	int size;
+
+	res = platform_get_resource(to_platform_device(dev->dev),
+				    IORESOURCE_MEM, 0);
+	if (!res)
+		return -1;
+	raw_base = (u32)res->start;
+
+	e = mtk_cam_working_buf_get(ctx);
+	if (!e)
+		return -1;
+
+	b.desc = (struct mtk_cq_desc *)e->buffer.va;
+	b.desc_start = b.desc;
+	b.is_sub = 0;
+	b.values_end = (u32 *)((u8 *)e->buffer.va + e->buffer.size);
+	b.values = b.values_end;
+	b.desc_iova = e->buffer.iova;
+	b.values_end_iova = e->buffer.iova + e->buffer.size;
+
+	/* minimal CAMCTL head, same values the vendor table opens with */
+	{
+		u32 head[5] = { 0x15, 0x1, 0x0, 0x0, 0x7ff };
+		u32 mod6 = 0x08;
+
+		if (!mtk_cq_append(&b, raw_base + 0x000, head, 5))
+			return -1;
+		if (!mtk_cq_append(&b, raw_base + 0x014, &mod6, 1))
+			return -1;
+	}
+
+	rubens_fill_imgo_regs(im, w, h, fourcc, daddr);
+	if (!mtk_cq_append(&b, raw_base + 0x4880, im, 10))
+		return -1;
+
+	mtk_cq_desc_end(&b);
+
+	size = (int)((u8 *)b.desc - (u8 *)e->buffer.va);
+	apply_cq(dev, 0, e->buffer.iova, size, 0, size, 0);
+
+	return size;
+}
+
 static dma_addr_t rubens_imgo_iova, rubens_aao_iova;
-static unsigned int rubens_w, rubens_h;
+unsigned int rubens_w, rubens_h;
 static void *rubens_aao_va;	/* meta (AAO stats) buffer VA */
 static unsigned int rubens_aao_size;
 
@@ -5134,6 +5199,16 @@ void apply_cq(struct mtk_raw_device *dev,
 
 				writel_relaxed(fseq, dev->base + 0x4994);
 				writel_relaxed(fseq, dev->base_inner + 0x4994);
+				/* K50 (12-15): the vendor's per-frame table carries an
+				 * incrementing 0x4994 - three consecutive HyperOS dumps
+				 * read 1, 2 and 8 (cq_first_1/2/8, same 4000x3000 mode,
+				 * YSIZE 0x0bb7).  Ours was frozen at 1 because the only
+				 * increment sat at mtk_cam-raw.c:4518, beyond the
+				 * "return desc_size" at :3024, i.e. in dead code.  Advance
+				 * it once per CQ issue so the hardware counter moves the
+				 * way the vendor's does. */
+				if (p_fseq_write >= 2)
+					rubens_compose_seq++;
 			}
 			if (p_fho_base) {
 				writel_relaxed(flo, dev->base + REG_FHO_R1_BASE);
@@ -7250,6 +7325,15 @@ static irqreturn_t mtk_irq_raw(int irq, void *data)
 	dma_ofl_status	 = readl_relaxed(raw_dev->base + REG_CTL_RAW_INT5_STAT);
 	cq_done_status	 = readl_relaxed(raw_dev->base + REG_CTL_RAW_INT6_STAT);
 	cq2_done_status	 = readl_relaxed(raw_dev->base + REG_CTL_RAW_INT7_STAT);
+	{
+	static atomic_t _is_n = ATOMIC_INIT(0);
+
+	if (!(atomic_inc_return(&_is_n) % 60))
+		dev_info(raw_dev->dev,
+			 "RUBENS-INTST n=%d stat=%#x err=%#x dmao=%#x cq=%#x\n",
+			 atomic_read(&_is_n), irq_status, err_status,
+			 dmao_done_status, cq_done_status);
+	}
 
 	if (p_sof_rate && (irq_status & SOF_INT_ST)) {
 		unsigned int n = atomic_inc_return(&rubens_sof_in_cnt);

@@ -889,9 +889,30 @@ const struct mtk_format_info *mtk_format_info(u32 format)
 	return NULL;
 }
 
+/* K50 (12-16): buffer address ring, filled at QBUF.  No lock and no logging
+ * on purpose - this version exists only to measure whether touching the QBUF
+ * hot path costs anything.  Single writer (the vb2 queue thread) so an atomic
+ * index is enough.
+ */
+#define RUBENS_QRING_N 16
+dma_addr_t rubens_qring[RUBENS_QRING_N];
+atomic_t rubens_qring_n = ATOMIC_INIT(0);
+
 static void mtk_cam_vb2_buf_queue(struct vb2_buffer *vb)
 {
 	atomic_inc(&rubens_c_qbuf);
+	{
+		int _n;
+
+		for (_n = 0; _n < atomic_read(&rubens_qring_n); _n++)
+			if (rubens_qring[_n] ==
+			    mtk_cam_vb2_buf_to_dev_buf(vb)->daddr)
+				break;
+		if (_n == atomic_read(&rubens_qring_n) && _n < RUBENS_QRING_N) {
+			rubens_qring[_n] = mtk_cam_vb2_buf_to_dev_buf(vb)->daddr;
+			atomic_set(&rubens_qring_n, _n + 1);
+		}
+	}
 	struct mtk_cam_device *cam = vb2_get_drv_priv(vb->vb2_queue);
 	unsigned int pipe_id;
 	struct mtk_cam_buffer *buf = mtk_cam_vb2_buf_to_dev_buf(vb);

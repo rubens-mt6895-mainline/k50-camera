@@ -1,0 +1,10 @@
+#!/bin/bash
+set -u
+pkill -f 'ta_host.v18[0-9]' 2>/dev/null
+sleep 1
+cd /opt/goodixta
+LOG=/root/v188_auth2.log
+: > "$LOG"
+TA_LOG_LEVEL=5 GOODIXTA_PRESENCE=chip FP_VERIFY_SECS=180 TA_POLL_MS=700 \
+  timeout 210 ./bin/ta_host.v188 ./ta/goodixfp.ta auth 1 >>"$LOG" 2>&1
+echo done
