@@ -379,6 +379,10 @@ CHECKS = [
      "C=$(md5sum out/isp_port/mtk-cam-isp.ko 2>/dev/null | cut -c1-8); S=$(md5sum out/sens/imx582.ko 2>/dev/null | cut -c1-8); grep -q \"$C\" tools/try_cq_cycle.sh && grep -q \"$S\" tools/try_cq_cycle.sh && echo MD5MATCH-OK",
      [("has", "MD5MATCH-OK")], "tools/try_cq_cycle.sh"),
 
+
+    ("三次重复测量脚本在（应对设备双峰行为）",
+     "bash -n tools/measure3.sh && grep -q '快峰' tools/measure3.sh && echo M3-OK",
+     [("has", "M3-OK")], "tools/measure3.sh"),
 ]
 
 
