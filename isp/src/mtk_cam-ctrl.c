@@ -3357,8 +3357,13 @@ static void mtk_camsys_raw_frame_start(struct mtk_raw_device *raw_dev,
 		/* dense heartbeat while a short capture window is running, sparse after */
 		if (p_qd && (++rubens_sof_cnt <= 24 || !(rubens_sof_cnt % 20)))
 			dev_info(raw_dev->dev,
-				 "RUBENS-QD qr=%d cnt=%u enter=%lu drop=%lu nobuf=%d gate=%d appl=%d hdr=%d nosd=%lu cmp=%lu qbuf=%d try=%d run=%d tx=%d comp=%d cqfin=%d fdone=%d rcl=%d rcz=%d rearm=%d retire=%d uw=%d fdhead=%d fifo=%d fs=%d ord=%d pcnt=%d ccnt=%d ucnt=%d pend=%d pop=%d push=%d try=%d noctx=%d bnd=%d deqc=%d deqm=%d deqnj=%d deqf=%d imgo=%#x seq=%#x cqctl=%#x cqbase=%#x fbc=%#x/%#x/%#x/%#x wc=%d/%d p1=%#x i6=%#x i7=%#x sw=%#x\n",
+				 "RUBENS-QD qr=%d pcnt=%d ccnt=%d cnt=%u enter=%lu drop=%lu nobuf=%d gate=%d appl=%d hdr=%d nosd=%lu cmp=%lu qbuf=%d try=%d run=%d tx=%d comp=%d cqfin=%d fdone=%d rcl=%d rcz=%d rearm=%d retire=%d uw=%d fdhead=%d fifo=%d fs=%d ord=%d pcnt=%d ccnt=%d ucnt=%d pend=%d pop=%d push=%d try=%d noctx=%d bnd=%d deqc=%d deqm=%d deqnj=%d deqf=%d imgo=%#x seq=%#x cqctl=%#x cqbase=%#x fbc=%#x/%#x/%#x/%#x wc=%d/%d p1=%#x i6=%#x i7=%#x sw=%#x\n",
 				 atomic_read(&rubens_qring_n),
+				 /* ctx is not dereferenced anywhere else in this
+				  * print; guard it rather than assume it is valid
+				  * in the frame-start path. */
+				 ctx ? ctx->processing_buffer_list.cnt : -1,
+				 ctx ? ctx->composed_buffer_list.cnt : -1,
 				 rubens_sof_cnt,
 				 atomic_read(&rubens_c_sof_enter),
 				 atomic_read(&rubens_c_sof_drop),
