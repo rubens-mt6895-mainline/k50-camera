@@ -391,6 +391,16 @@ CHECKS = [
     ("汇总文档顶部记录了「基线不可靠」这条更正",
      "grep -q '只有约 1/3 的运行能到 4.00 fps' docs/K50_CAMERA_FINAL_STATUS.md && echo CORR-OK",
      [("has", "CORR-OK")], "docs/K50_CAMERA_FINAL_STATUS.md"),
+
+    ("CAMSV 一键启动脚本在仓库里（模块栈→上电→V4L2）",
+     "bash -n tools/camsv_up.sh && grep -q 'videobuf2-common' tools/camsv_up.sh && grep -q 'v4l2_bin=1' tools/camsv_up.sh && echo CAMSV-UP-OK",
+     [("has", "CAMSV-UP-OK")], "tools/camsv_up.sh"),
+    ("CAMSV 路线记录了 4000x3000 的 15s 窗口实测帧率",
+     "grep -q '450 帧 / 15117' docs/ONDEVICE_20261206_FPS.md && echo CAMSV-FPS-OK",
+     [("has", "CAMSV-FPS-OK")], "docs/ONDEVICE_20261206_FPS.md"),
+    ("CAMSV 路线记录了停开流 25/25 与多 boot 3/3",
+     "grep -q '停开流 25 轮: 通过 25' docs/ONDEVICE_20261206_FPS.md && grep -q '多 boot：3/3' docs/ONDEVICE_20261206_FPS.md && echo CAMSV-REG-OK",
+     [("has", "CAMSV-REG-OK")], "docs/ONDEVICE_20261206_FPS.md"),
 ]
 
 
