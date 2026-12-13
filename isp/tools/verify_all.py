@@ -378,6 +378,7 @@ CHECKS = [
     ("帧率实验脚本里的 md5 与当前构建一致",
      "C=$(md5sum out/isp_port/mtk-cam-isp.ko 2>/dev/null | cut -c1-8); S=$(md5sum out/sens/imx582.ko 2>/dev/null | cut -c1-8); grep -q \"$C\" tools/try_cq_cycle.sh && grep -q \"$S\" tools/try_cq_cycle.sh && echo MD5MATCH-OK",
      [("has", "MD5MATCH-OK")], "tools/try_cq_cycle.sh"),
+
 ]
 
 
