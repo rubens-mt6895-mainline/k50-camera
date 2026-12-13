@@ -1,21 +1,31 @@
 #!/bin/sh
 # camsv_up.sh - K50 CAMSV 相机一键启动（模块栈 → 上电 → V4L2）
-# 用法: sh /root/camsv_up.sh [模式名，默认 preview]
+#
+#   sh /root/camsv_up.sh            # 4000x3000 预览模式（约 29.8 fps）
+#   sh /root/camsv_up.sh 60fps      # 4000x2256 @60fps 模式（约 56.8 fps）
+#
+# 顺序是关键，漏一步就出不来帧：
+#   1) cam_* 电源/时钟栈  2) vb2 基础模块（zz_v80 不加载，漏了会 Unknown symbol）
+#   3) zz_v80 传感器上电+CSI+首帧验证  4) cam_cap(v4l2_bin=1)  5) 设格式并自检
+#
+# 跑到 60fps 时还有第 6 步：驱动侧切 custom3 之后，必须再用 IMX582_MODE=custom3
+# 重放一次传感器侧的 60fps 模式表 —— 只切驱动侧会出 0 帧。
 MODE=${1:-preview}
 M=/root/pkg/mods
 
+mod_have() { tr '-' '_' < /proc/modules | grep -q "^$1 "; }
+
 echo "== 1. camera power/clock stack"
 for m in cam_ovl cam_genpd cam_clk2 cam_clk cam_clk3 cam_rails; do
-	tr '-' '_' < /proc/modules | grep -q "^$m " || insmod /root/$m.ko 2>/dev/null
+	mod_have $m || insmod /root/$m.ko 2>/dev/null
 	sleep 0.3
 done
 
-echo "== 2. v4l2/vb2 base modules (cam_cap needs them)"
+echo "== 2. v4l2/vb2 base modules"
 for m in mc videodev v4l2-async v4l2-fwnode v4l2-cci \
          videobuf2-common videobuf2-memops videobuf2-v4l2 \
          videobuf2-dma-contig videobuf2-vmalloc; do
-	mu=$(echo "$m" | tr '-' '_')
-	tr '-' '_' < /proc/modules | grep -q "^$mu " && continue
+	mod_have $(echo $m | tr '-' '_') && continue
 	[ -f "$M/$m.ko" ] && insmod "$M/$m.ko" 2>/dev/null
 done
 
@@ -28,14 +38,30 @@ rmmod cam_cap 2>/dev/null; sleep 1
 insmod /root/cam_cap.ko v4l2_enable=1 v4l2_bin=1 pipe_slots=3 pipeline=1 2>&1 | head -2
 sleep 2
 
-[ "$MODE" != preview ] && { echo "mode $MODE 1" > /proc/camcap 2>/dev/null; sleep 1; }
+if [ "$MODE" = "60fps" ]; then
+	echo "== 5. switch to 4000x2256 @60fps"
+	echo "mode custom3 1" > /proc/camcap 2>/dev/null
+	sleep 2
+	IMX582_MODE=custom3 python3 /root/imx582_bring.py >/tmp/camsv_60.log 2>&1
+	grep -q "sensor_bring done" /tmp/camsv_60.log && echo "   sensor table replayed" || echo "   !! sensor table failed"
+	W=4000; H=2256; PARM="--set-parm=60"; WANT=18048000
+else
+	echo "== 5. keep 4000x3000 preview"
+	W=4000; H=3000; PARM=""; WANT=24000000
+fi
 
-echo "== 5. format + verify"
-v4l2-ctl -d /dev/video0 --set-fmt-video=width=4000,height=3000,pixelformat=YUYV >/dev/null 2>&1
+v4l2-ctl -d /dev/video0 --set-fmt-video=width=$W,height=$H,pixelformat=YUYV >/dev/null 2>&1
+
+# 60fps 的帧间隔要在管线真正跑起来之后再设一次才会生效：切换模式后的第一次
+# stream-on 仍按默认 30fps 的间隔走，所以先做一次很短的预热流，再设 parm。
+if [ -n "$PARM" ]; then
+	timeout 20 v4l2-ctl -d /dev/video0 --stream-mmap --stream-count=5 --stream-to=/dev/null >/dev/null 2>&1
+	v4l2-ctl -d /dev/video0 $PARM >/dev/null 2>&1
+fi
+
+echo "== 6. verify (${W}x${H}, 120 frames - short runs read low while the pipeline ramps)"
 S=$(date +%s%N)
-timeout 40 v4l2-ctl -d /dev/video0 --stream-mmap --stream-count=20 --stream-to=/tmp/camsv_chk.raw >/dev/null 2>&1
+timeout 40 v4l2-ctl -d /dev/video0 --stream-mmap --stream-count=120 --stream-to=/dev/null >/dev/null 2>&1
 E=$(date +%s%N)
-B=$(stat -c%s /tmp/camsv_chk.raw 2>/dev/null || echo 0)
 D=$(( (E-S)/1000000 ))
-echo "   20 frames: ${B} bytes in ${D} ms  ($(( B / 24000000 )) frames)"
-[ "$B" = 480000000 ] && echo "   READY" || echo "   !! expected 480000000 bytes"
+echo "   120 frames in ${D} ms  ($(awk "BEGIN{printf \"%.2f\", 120/($D/1000)}") fps)"

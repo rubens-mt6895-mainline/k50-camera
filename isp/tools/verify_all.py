@@ -401,6 +401,13 @@ CHECKS = [
     ("CAMSV 路线记录了停开流 25/25 与多 boot 3/3",
      "grep -q '停开流 25 轮: 通过 25' docs/ONDEVICE_20261206_FPS.md && grep -q '多 boot：3/3' docs/ONDEVICE_20261206_FPS.md && echo CAMSV-REG-OK",
      [("has", "CAMSV-REG-OK")], "docs/ONDEVICE_20261206_FPS.md"),
+
+    ("CAMSV 一键脚本支持 60fps 模式（含传感器表重放与预热）",
+     "bash -n tools/camsv_up.sh && grep -q 'IMX582_MODE=custom3' tools/camsv_up.sh && grep -q 'set-parm=60' tools/camsv_up.sh && echo CAMSV-60-OK",
+     [("has", "CAMSV-60-OK")], "tools/camsv_up.sh"),
+    ("CAMSV 双模式 15s 窗口实测数据已记录",
+     "grep -q '4000×3000.*29.75 fps' docs/ONDEVICE_20261206_FPS.md && grep -q '56.61 fps' docs/ONDEVICE_20261206_FPS.md && echo CAMSV-DUAL-OK",
+     [("has", "CAMSV-DUAL-OK")], "docs/ONDEVICE_20261206_FPS.md"),
 ]
 
 
