@@ -46,7 +46,12 @@ if [ "$MODE" = "60fps" ]; then
 	grep -q "sensor_bring done" /tmp/camsv_60.log && echo "   sensor table replayed" || echo "   !! sensor table failed"
 	W=4000; H=2256; PARM="--set-parm=60"; WANT=18048000
 else
-	echo "== 5. keep 4000x3000 preview"
+	echo "== 5. replay the driver's built-in preview table (VTS 3300 -> 33 fps)"
+	# 注意：/root/mode_preview.txt 里 VTS 是 3658（只有 30.0 fps），
+	# 而驱动内置表是 VTS 3300（33.26 fps）。这里让驱动重放它自己那份，
+	# 否则会白丢 10% 帧率。
+	echo "mode preview 1" > /proc/camcap 2>/dev/null
+	sleep 2
 	W=4000; H=3000; PARM=""; WANT=24000000
 fi
 
