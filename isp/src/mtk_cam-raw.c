@@ -6156,6 +6156,12 @@ static int reset_msgfifo(struct mtk_raw_device *dev)
 
 extern atomic_t rubens_c_fifo_drop;
 
+/* K50 (12-17): the queue-full print is diagnostics only; keep it behind a
+ * parameter so it cannot flood the log in normal use. */
+static int p_fdfull_dbg;
+module_param(p_fdfull_dbg, int, 0644);
+MODULE_PARM_DESC(p_fdfull_dbg, "K50: log FDFULL (queue length at a drop)");
+
 static int push_msgfifo(struct mtk_raw_device *dev,
 			struct mtk_camsys_irq_info *info)
 {
@@ -6164,6 +6170,16 @@ static int push_msgfifo(struct mtk_raw_device *dev,
 	if (unlikely(kfifo_avail(&dev->msg_fifo) < sizeof(*info))) {
 		atomic_set(&dev->is_fifo_overflow, 1);
 		atomic_inc(&rubens_c_fifo_drop);
+		/* K50 (12-17): show how full the queue actually is when we drop.
+		 * 256 entries were allocated, so a drop here should mean the
+		 * consumer is stalled for seconds - if kfifo_len() is small
+		 * instead, the capacity assumption is wrong. */
+		if (p_fdfull_dbg)
+			dev_info_ratelimited(dev->dev,
+					     "RUBENS-FDFULL len=%u avail=%u size=%u\n",
+					     kfifo_len(&dev->msg_fifo),
+					     kfifo_avail(&dev->msg_fifo),
+					     (unsigned int)sizeof(*info));
 		return -1;
 	}
 
