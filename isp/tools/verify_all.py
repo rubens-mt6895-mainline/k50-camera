@@ -383,6 +383,14 @@ CHECKS = [
     ("三次重复测量脚本在（应对设备双峰行为）",
      "bash -n tools/measure3.sh && grep -q '快峰' tools/measure3.sh && echo M3-OK",
      [("has", "M3-OK")], "tools/measure3.sh"),
+
+    ("尾部截断检查工具在（p_fbc_wait 调小的风险点）",
+     "python3 tools/check_tail.py /tmp/v10.raw --rows 3000 2>&1 | grep -q 'PASS' && echo TAIL-OK",
+     [("has", "TAIL-OK")], "tools/check_tail.py"),
+
+    ("汇总文档顶部记录了「基线不可靠」这条更正",
+     "grep -q '只有约 1/3 的运行能到 4.00 fps' docs/K50_CAMERA_FINAL_STATUS.md && echo CORR-OK",
+     [("has", "CORR-OK")], "docs/K50_CAMERA_FINAL_STATUS.md"),
 ]
 
 

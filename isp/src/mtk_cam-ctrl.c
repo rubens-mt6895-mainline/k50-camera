@@ -3357,7 +3357,7 @@ static void mtk_camsys_raw_frame_start(struct mtk_raw_device *raw_dev,
 		/* dense heartbeat while a short capture window is running, sparse after */
 		if (p_qd && (++rubens_sof_cnt <= 24 || !(rubens_sof_cnt % 20)))
 			dev_info(raw_dev->dev,
-				 "RUBENS-QD qr=%d sof=%u smn=%lu smc=%lu sofe=%d drop=%d nobuf=%d gate=%d appl=%d hdr=%d qbuf=%d try=%d run=%d tx=%d comp=%d cqfin=%d fdone=%d rcl=%d rcz=%d rearm=%d retire=%d uw=%d fdhead=%d fifo=%d fs=%d ord=%d pcnt=%d ccnt=%d ucnt=%d pend=%d pop=%d push=%d try=%d noctx=%d bnd=%d deqc=%d deqm=%d deqnj=%d deqf=%d imgo=%#x seq=%#x cqctl=%#x cqbase=%#x fbc=%#x/%#x/%#x/%#x wc=%d/%d p1=%#x i6=%#x i7=%#x sw=%#x\n",
+				 "RUBENS-QD qr=%d cnt=%u enter=%lu drop=%lu nobuf=%d gate=%d appl=%d hdr=%d nosd=%lu cmp=%lu qbuf=%d try=%d run=%d tx=%d comp=%d cqfin=%d fdone=%d rcl=%d rcz=%d rearm=%d retire=%d uw=%d fdhead=%d fifo=%d fs=%d ord=%d pcnt=%d ccnt=%d ucnt=%d pend=%d pop=%d push=%d try=%d noctx=%d bnd=%d deqc=%d deqm=%d deqnj=%d deqf=%d imgo=%#x seq=%#x cqctl=%#x cqbase=%#x fbc=%#x/%#x/%#x/%#x wc=%d/%d p1=%#x i6=%#x i7=%#x sw=%#x\n",
 				 atomic_read(&rubens_qring_n),
 				 rubens_sof_cnt,
 				 atomic_read(&rubens_c_sof_enter),
@@ -3674,31 +3674,6 @@ static void mtk_camsys_raw_frame_start(struct mtk_raw_device *raw_dev,
 			irq_info->ts_ns / 1000);
 		spin_unlock(&ctx->composed_buffer_list.lock);
 		atomic_inc(&rubens_c_sof_nobuf);
-		{
-			extern int p_imgo_apply;
-			extern dma_addr_t rubens_qring[16];
-			extern atomic_t rubens_qring_n;
-			extern unsigned int rubens_w, rubens_h;
-			extern int rubens_apply_imgo_only(struct mtk_cam_ctx *,
-					struct mtk_raw_device *, dma_addr_t,
-					u32, u32, u32);
-
-			if (p_imgo_apply && atomic_read(&rubens_qring_n) > 0) {
-				static unsigned int _ai;
-				unsigned int _qn = atomic_read(&rubens_qring_n);
-				dma_addr_t _da = rubens_qring[_ai % _qn];
-
-				_ai++;
-				if (rubens_apply_imgo_only(ctx, raw_dev, _da,
-							   rubens_w, rubens_h, 0) > 0) {
-					atomic_inc(&rubens_c_sof_apply);
-					if (!(_ai % 60))
-						dev_info(raw_dev->dev,
-							 "RUBENS-IMGOAPPLY i=%u n=%u daddr=%#llx\n",
-							 _ai, _qn, (u64)_da);
-				}
-			}
-		}
 		/* K50: after teardown the state can already be gone; the
 		 * original deref here participated in the Round 21 oops. */
 		if (current_state) {
