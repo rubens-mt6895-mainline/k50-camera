@@ -370,6 +370,14 @@ CHECKS = [
     ("两个探针脚本都会检查采集是否真的成功",
      "grep -q \"capture: \$(grep 'captured'\" tools/probe_frame_path.sh && grep -q '采集没有 captured 行' tools/try_cq_cycle.sh && echo CAPCHK-OK",
      [("has", "CAPCHK-OK")], "tools/"),
+
+    ("帧率实验脚本同时校验传感器是 30 fps 版（防 15 fps 假上限）",
+     "grep -q '01abb818' tools/try_cq_cycle.sh && echo SENCHK-OK",
+     [("has", "SENCHK-OK")], "tools/try_cq_cycle.sh"),
+
+    ("帧率实验脚本里的 md5 与当前构建一致",
+     "C=$(md5sum out/isp_port/mtk-cam-isp.ko 2>/dev/null | cut -c1-8); S=$(md5sum out/sens/imx582.ko 2>/dev/null | cut -c1-8); grep -q \"$C\" tools/try_cq_cycle.sh && grep -q \"$S\" tools/try_cq_cycle.sh && echo MD5MATCH-OK",
+     [("has", "MD5MATCH-OK")], "tools/try_cq_cycle.sh"),
 ]
 
 
