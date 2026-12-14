@@ -483,6 +483,10 @@ CHECKS = [
     ("新增代码的自查记录在案",
      "grep -q '新增代码的自查' docs/CAMSV_3A_PDAF.md && grep -q 'log_n.*清零' docs/CAMSV_3A_PDAF.md && echo SELFREVIEW-OK",
      [("has", "SELFREVIEW-OK")], "docs/CAMSV_3A_PDAF.md"),
+
+    ("PD 寄存器离线搜索空间已穷尽并记录",
+     "grep -q '离线搜索已穷尽' docs/CAMSV_3A_PDAF.md && grep -q '纯透传' docs/CAMSV_3A_PDAF.md && echo PDSEARCH-OK",
+     [("has", "PDSEARCH-OK")], "docs/CAMSV_3A_PDAF.md"),
 ]
 
 
