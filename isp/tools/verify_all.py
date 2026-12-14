@@ -463,6 +463,10 @@ CHECKS = [
     ("AE 防闪烁已实现且文档记录了单位与边界处理",
      "grep -q 'ae_flicker_lines' src/cam_cap.c && grep -q '超上限时退一整周期' docs/CAMSV_3A_PDAF.md 2>/dev/null || grep -q '向下退一整周期' docs/CAMSV_3A_PDAF.md && echo FLICKER-OK",
      [("has", "FLICKER-OK")], "src/cam_cap.c"),
+
+    ("AWB 增益钳制已实现且有离线验证",
+     "grep -q 'awb_clamp' src/cam_cap.c && grep -q '病态情形' docs/CAMSV_3A_PDAF.md && echo AWB-CLAMP-OK",
+     [("has", "AWB-CLAMP-OK")], "src/cam_cap.c"),
 ]
 
 
