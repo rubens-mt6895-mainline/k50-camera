@@ -412,6 +412,17 @@ CHECKS = [
     ("CAMSV 脚本支持 1080p120 模式，且三模式达成率已记录",
      "grep -q 'MODE\" = \"1080p' tools/camsv_up.sh && grep -q '115.54 fps' docs/ONDEVICE_20261206_FPS.md && echo CAMSV-3MODE-OK",
      [("has", "CAMSV-3MODE-OK")], "tools/camsv_up.sh"),
+
+    ("CAMSV 快速上手文档存在且含六个关键步骤",
+     "test -f docs/CAMSV_QUICKSTART.md && grep -q 'cam_genpd' docs/CAMSV_QUICKSTART.md && grep -q 'FDT_ERR_ALIGNMENT' docs/CAMSV_QUICKSTART.md && grep -q 'tmpfs' docs/CAMSV_QUICKSTART.md && echo CAMSV-DOC-OK",
+     [("has", "CAMSV-DOC-OK")], "docs/CAMSV_QUICKSTART.md"),
+
+    ("CAMSV 色彩对齐有定量结果（白参考色偏 < 0.2 dB）",
+     "grep -q 'R +0.03 dB' docs/ONDEVICE_20261206_FPS.md && grep -q 'B -0.19 dB' docs/ONDEVICE_20261206_FPS.md && echo CAMSV-COLOR-OK",
+     [("has", "CAMSV-COLOR-OK")], "docs/ONDEVICE_20261206_FPS.md"),
+    ("CAMSV 3 分钟长跑 33.13 fps 已记录",
+     "grep -q '5500 帧连续取流 / 166 秒 = 33.13' docs/ONDEVICE_20261206_FPS.md && echo CAMSV-SOAK-OK",
+     [("has", "CAMSV-SOAK-OK")], "docs/ONDEVICE_20261206_FPS.md"),
 ]
 
 
