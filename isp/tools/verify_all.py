@@ -471,6 +471,10 @@ CHECKS = [
     ("上机计划文档与多 boot 脚本就绪",
      "test -f docs/ONDEVICE_SESSION_PLAN.md && bash -n tools/host_boot_regress.sh && grep -q '关键实验' docs/ONDEVICE_SESSION_PLAN.md && echo PLAN-OK",
      [("has", "PLAN-OK")], "docs/ONDEVICE_SESSION_PLAN.md"),
+
+    ("PD 通道直探脚本存在且自带恢复",
+     "bash -n tools/pd_probe.sh && grep -q 'route_vc=2 route_dt=0x36' tools/pd_probe.sh && grep -q 'trap restore' tools/pd_probe.sh && echo PDPROBE-OK",
+     [("has", "PDPROBE-OK")], "tools/pd_probe.sh"),
 ]
 
 
