@@ -36,7 +36,10 @@ grep -q "frame_ready  : 1" /tmp/camsv_bring.log && echo "   first frame OK" || e
 
 echo "== 4. reload cam_cap with v4l2 + native resolution"
 rmmod cam_cap 2>/dev/null; sleep 1
-insmod /root/cam_cap.ko v4l2_enable=1 v4l2_bin=1 pipe_slots=3 pipeline=1 2>&1 | head -2
+# main_flip_v=1 main_mirror=1：IMX582 在主板上是 180° 倒装的，驱动默认值 0/0
+# （"historic"）不做校正，出图上下颠倒。这两个参数合起来是 180° 旋转。
+insmod /root/cam_cap.ko v4l2_enable=1 v4l2_bin=1 pipe_slots=3 pipeline=1 \
+	main_flip_v=1 main_mirror=1 2>&1 | head -2
 sleep 2
 
 if [ "$MODE" = "1080p" ]; then

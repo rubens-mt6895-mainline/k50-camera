@@ -423,6 +423,10 @@ CHECKS = [
     ("CAMSV 3 分钟长跑 33.13 fps 已记录",
      "grep -q '5500 帧连续取流 / 166 秒 = 33.13' docs/ONDEVICE_20261206_FPS.md && echo CAMSV-SOAK-OK",
      [("has", "CAMSV-SOAK-OK")], "docs/ONDEVICE_20261206_FPS.md"),
+
+    ("CAMSV 脚本修正了 180° 倒装（main_flip_v + main_mirror）",
+     "grep -q 'main_flip_v=1 main_mirror=1' tools/camsv_up.sh && echo CAMSV-ORIENT-OK",
+     [("has", "CAMSV-ORIENT-OK")], "tools/camsv_up.sh"),
 ]
 
 
