@@ -455,6 +455,10 @@ CHECKS = [
     ("HyperOS 寄存器采集脚本存在且语法正确",
      "bash -n tools/hyperos_reg_dump.sh && grep -q '0x0100 0x021f' tools/hyperos_reg_dump.sh && echo REGDUMP-OK",
      [("has", "REGDUMP-OK")], "tools/hyperos_reg_dump.sh"),
+
+    ("四个新参数的默认值有离线依据记录",
+     "grep -q 'af_peak_pct = 8' docs/CAMSV_3A_PDAF.md && grep -q '加权数学自洽' docs/CAMSV_3A_PDAF.md && echo PARMDEF-OK",
+     [("has", "PARMDEF-OK")], "docs/CAMSV_3A_PDAF.md"),
 ]
 
 
