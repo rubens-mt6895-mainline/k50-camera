@@ -441,6 +441,13 @@ CHECKS = [
     ("cam_cap.ko 含四个新参数（af_peak_pct/af_default_pos/af_weight/ae_weight）",
      "modinfo out/camcap/cam_cap.ko 2>/dev/null | grep -q 'af_peak_pct' && modinfo out/camcap/cam_cap.ko 2>/dev/null | grep -q 'ae_weight' && echo PARMS-OK",
      [("has", "PARMS-OK")], "out/camcap/cam_cap.ko"),
+
+    ("PD 相位计算工具自检通过（能找回注入的已知位移）",
+     "python3 tools/pd_phase.py --selftest | grep -q 'OK' && echo PD-PHASE-OK",
+     [("has", "PD-PHASE-OK")], "tools/pd_phase.py"),
+    ("PDAF 文档记录了 PD 走 VC2/DT0x36 这一决定性发现",
+     "grep -q 'VC2 / DT 0x36' docs/CAMSV_3A_PDAF.md && grep -q '不再是「做不了」' docs/CAMSV_3A_PDAF.md && echo PDAF-VC-OK",
+     [("has", "PDAF-VC-OK")], "docs/CAMSV_3A_PDAF.md"),
 ]
 
 
