@@ -427,6 +427,13 @@ CHECKS = [
     ("CAMSV 脚本修正了 180° 倒装（main_flip_v + main_mirror）",
      "grep -q 'main_flip_v=1 main_mirror=1' tools/camsv_up.sh && echo CAMSV-ORIENT-OK",
      [("has", "CAMSV-ORIENT-OK")], "tools/camsv_up.sh"),
+
+    ("CAMSV 的 3A/对焦/PDAF 文档存在，且记录了峰值置信度修法",
+     "test -f docs/CAMSV_3A_PDAF.md && grep -q 'af_peak_pct' docs/CAMSV_3A_PDAF.md && grep -q '做不了，原因明确' docs/CAMSV_3A_PDAF.md && echo CAMSV-3A-OK",
+     [("has", "CAMSV-3A-OK")], "docs/CAMSV_3A_PDAF.md"),
+    ("cam_cap.c 里实现了 AF 峰值置信度检验与默认位置",
+     "grep -q 'cam_af_scan_median' src/cam_cap.c && grep -q 'af_default_pos' src/cam_cap.c && grep -q 'af_peak_pct' src/cam_cap.c && echo CAMSV-AFOK",
+     [("has", "CAMSV-AFOK")], "src/cam_cap.c"),
 ]
 
 
