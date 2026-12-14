@@ -467,6 +467,10 @@ CHECKS = [
     ("AWB 增益钳制已实现且有离线验证",
      "grep -q 'awb_clamp' src/cam_cap.c && grep -q '病态情形' docs/CAMSV_3A_PDAF.md && echo AWB-CLAMP-OK",
      [("has", "AWB-CLAMP-OK")], "src/cam_cap.c"),
+
+    ("上机计划文档与多 boot 脚本就绪",
+     "test -f docs/ONDEVICE_SESSION_PLAN.md && bash -n tools/host_boot_regress.sh && grep -q '关键实验' docs/ONDEVICE_SESSION_PLAN.md && echo PLAN-OK",
+     [("has", "PLAN-OK")], "docs/ONDEVICE_SESSION_PLAN.md"),
 ]
 
 

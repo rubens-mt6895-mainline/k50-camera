@@ -143,7 +143,23 @@ print("    左上亮度 %.0f  右上亮度 %.0f  ⇒ %s" % (ul, ur, "暗区在�
 PY
 rm -f /root/orient.yuv
 
-# ---------- 收尾 ----------
+# ---------- 收尾：写一份可读摘要 ----------
+REPORT=/root/ondevice_sprint_report.txt
+{
+	echo "=== K50 CAMSV 上机验收摘要 ==="
+	echo "时间: $(date '+%F %T')"
+	echo "电量: $(cat /sys/class/power_supply/bq28z610-0/capacity)%"
+	echo "内核: $(uname -r)"
+	echo "cam_cap: $(md5sum /root/cam_cap.ko 2>/dev/null | cut -c1-12)"
+	echo "结果: PASS $OK / FAIL $BAD"
+	echo
+	echo "--- AF 扫描日志（判读 af_peak_pct 是否误判）---"
+	dmesg | grep -E "cam_af: (scan|coarse|fine)" | tail -20
+	echo
+	echo "--- AE 日志（若开了 ae_trace）---"
+	dmesg | grep -E "cam_ae:" | tail -10
+} > "$REPORT" 2>&1
 say "=== 结果: PASS $OK / FAIL $BAD"
+say "    摘要已写入 $REPORT（可直接 cat 查看）"
 echo 0 > /sys/class/backlight/l11a/brightness 2>/dev/null
 say "    已熄屏。电量 $(cat /sys/class/power_supply/bq28z610-0/capacity)%"
