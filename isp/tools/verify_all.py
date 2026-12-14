@@ -479,6 +479,10 @@ CHECKS = [
     ("上机脚本含 af_peak_pct 的 A/B 对比项",
      "grep -q 'af_peak_pct A/B' tools/ondevice_sprint.sh && grep -q 'For PCT in 0 8' tools/ondevice_sprint.sh || grep -q 'af_peak_pct=\$PCT' tools/ondevice_sprint.sh && echo AFAB-OK",
      [("has", "AFAB-OK")], "tools/ondevice_sprint.sh"),
+
+    ("新增代码的自查记录在案",
+     "grep -q '新增代码的自查' docs/CAMSV_3A_PDAF.md && grep -q 'log_n.*清零' docs/CAMSV_3A_PDAF.md && echo SELFREVIEW-OK",
+     [("has", "SELFREVIEW-OK")], "docs/CAMSV_3A_PDAF.md"),
 ]
 
 
