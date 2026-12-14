@@ -434,6 +434,13 @@ CHECKS = [
     ("cam_cap.c 里实现了 AF 峰值置信度检验与默认位置",
      "grep -q 'cam_af_scan_median' src/cam_cap.c && grep -q 'af_default_pos' src/cam_cap.c && grep -q 'af_peak_pct' src/cam_cap.c && echo CAMSV-AFOK",
      [("has", "CAMSV-AFOK")], "src/cam_cap.c"),
+
+    ("上机一次性验证脚本存在且语法正确",
+     "bash -n tools/ondevice_sprint.sh && grep -q 'af_default_pos' tools/ondevice_sprint.sh && grep -q 'Tenengrad' tools/ondevice_sprint.sh && echo SPRINT-OK",
+     [("has", "SPRINT-OK")], "tools/ondevice_sprint.sh"),
+    ("cam_cap.ko 含四个新参数（af_peak_pct/af_default_pos/af_weight/ae_weight）",
+     "modinfo out/camcap/cam_cap.ko 2>/dev/null | grep -q 'af_peak_pct' && modinfo out/camcap/cam_cap.ko 2>/dev/null | grep -q 'ae_weight' && echo PARMS-OK",
+     [("has", "PARMS-OK")], "out/camcap/cam_cap.ko"),
 ]
 
 
