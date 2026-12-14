@@ -448,6 +448,13 @@ CHECKS = [
     ("PDAF 文档记录了 PD 走 VC2/DT0x36 这一决定性发现",
      "grep -q 'VC2 / DT 0x36' docs/CAMSV_3A_PDAF.md && grep -q '不再是「做不了」' docs/CAMSV_3A_PDAF.md && echo PDAF-VC-OK",
      [("has", "PDAF-VC-OK")], "docs/CAMSV_3A_PDAF.md"),
+
+    ("Android 侧静态 i2c dump 工具已交叉编译",
+     "test -f out/i2cdump_android && file out/i2cdump_android 2>/dev/null | grep -q 'ARM aarch64' && echo I2CDUMP-OK",
+     [("has", "I2CDUMP-OK")], "out/i2cdump_android"),
+    ("HyperOS 寄存器采集脚本存在且语法正确",
+     "bash -n tools/hyperos_reg_dump.sh && grep -q '0x0100 0x021f' tools/hyperos_reg_dump.sh && echo REGDUMP-OK",
+     [("has", "REGDUMP-OK")], "tools/hyperos_reg_dump.sh"),
 ]
 
 
