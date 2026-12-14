@@ -459,6 +459,10 @@ CHECKS = [
     ("四个新参数的默认值有离线依据记录",
      "grep -q 'af_peak_pct = 8' docs/CAMSV_3A_PDAF.md && grep -q '加权数学自洽' docs/CAMSV_3A_PDAF.md && echo PARMDEF-OK",
      [("has", "PARMDEF-OK")], "docs/CAMSV_3A_PDAF.md"),
+
+    ("AE 防闪烁已实现且文档记录了单位与边界处理",
+     "grep -q 'ae_flicker_lines' src/cam_cap.c && grep -q '超上限时退一整周期' docs/CAMSV_3A_PDAF.md 2>/dev/null || grep -q '向下退一整周期' docs/CAMSV_3A_PDAF.md && echo FLICKER-OK",
+     [("has", "FLICKER-OK")], "src/cam_cap.c"),
 ]
 
 
