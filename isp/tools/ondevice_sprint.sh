@@ -59,6 +59,32 @@ else
 fi
 dmesg | grep -E "cam_af: scan" | tail -3 | sed 's/^/    /'
 
+# ---------- 3.5 af_peak_pct A/B：默认开会不会误判正常场景 ----------
+say "=== 3.5 af_peak_pct A/B（这是本轮最该看的一项）"
+say "    用同一个有纹理的场景，分别以 af_peak_pct=0（旧行为）和 8（新默认）各扫一次"
+for PCT in 0 8; do
+	rmmod cam_cap 2>/dev/null; sleep 1
+	insmod /root/cam_cap.ko v4l2_enable=1 v4l2_bin=1 v4l2_src_stride=8000 \
+		pipe_slots=3 pipeline=1 ae_enable=1 af_trace=1 af_peak_pct=$PCT \
+		main_flip_v=1 main_mirror=1 2>/dev/null
+	sleep 2
+	dmesg -C
+	timeout 30 v4l2-ctl -d /dev/video0 --stream-mmap --stream-count=80 \
+		--stream-to=/dev/null >/dev/null 2>&1
+	sleep 1
+	R=$(dmesg | grep -E "cam_af: scan [0-9]+ (done|peak)" | tail -1)
+	N=$(dmesg | grep -c "no texture")
+	say "    af_peak_pct=$PCT → $R   (无纹理判定 $N 次)"
+	if [ "$PCT" = "8" ] && [ "$N" -gt 0 ]; then
+		say "    !! 若场景是有纹理的，说明 8% 太严，需要调低"
+	fi
+done
+# 恢复默认
+rmmod cam_cap 2>/dev/null; sleep 1
+insmod /root/cam_cap.ko v4l2_enable=1 v4l2_bin=1 v4l2_src_stride=8000 \
+	pipe_slots=3 pipeline=1 main_flip_v=1 main_mirror=1 2>/dev/null
+sleep 1
+
 # ---------- 4. af_default_pos 五点扫描 ----------
 if [ "$MODE" = "full" ]; then
 	say "=== 4. af_default_pos 五点（量化哪一档最清楚）"

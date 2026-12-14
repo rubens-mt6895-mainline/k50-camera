@@ -475,6 +475,10 @@ CHECKS = [
     ("PD 通道直探脚本存在且自带恢复",
      "bash -n tools/pd_probe.sh && grep -q 'route_vc=2 route_dt=0x36' tools/pd_probe.sh && grep -q 'trap restore' tools/pd_probe.sh && echo PDPROBE-OK",
      [("has", "PDPROBE-OK")], "tools/pd_probe.sh"),
+
+    ("上机脚本含 af_peak_pct 的 A/B 对比项",
+     "grep -q 'af_peak_pct A/B' tools/ondevice_sprint.sh && grep -q 'For PCT in 0 8' tools/ondevice_sprint.sh || grep -q 'af_peak_pct=\$PCT' tools/ondevice_sprint.sh && echo AFAB-OK",
+     [("has", "AFAB-OK")], "tools/ondevice_sprint.sh"),
 ]
 
 
