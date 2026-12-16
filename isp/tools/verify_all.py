@@ -487,6 +487,10 @@ CHECKS = [
     ("PD 寄存器离线搜索空间已穷尽并记录",
      "grep -q '离线搜索已穷尽' docs/CAMSV_3A_PDAF.md && grep -q '纯透传' docs/CAMSV_3A_PDAF.md && echo PDSEARCH-OK",
      [("has", "PDSEARCH-OK")], "docs/CAMSV_3A_PDAF.md"),
+
+    ("设备供电 bug（拔插后不充电需重启）已记录",
+     "grep -q '拔掉线再重插就不再接受供电' docs/ONDEVICE_SESSION_PLAN.md && echo POWERBUG-OK",
+     [("has", "POWERBUG-OK")], "docs/ONDEVICE_SESSION_PLAN.md"),
 ]
 
 
