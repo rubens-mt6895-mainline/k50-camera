@@ -28,8 +28,8 @@ echo "== 2/8 确认 camsys 模块含 p_cq_cycle =="
 # 注意：不能查 /sys/module/.../parameters/ —— 那时模块可能还没加载，
 # ls 失败就会被误判成"没有该参数"。直接比对 .ko 的 md5 更可靠。
 HAS=$(ssh k50 'md5sum /root/pkg/mods/mtk-cam-isp.ko 2>/dev/null | cut -c1-8' 2>/dev/null)
-if [ "${HAS:-}" != "8ee04c0a" ]; then
-	echo "错误：设备上的 mtk-cam-isp.ko md5=${HAS:-取不到}，预期 8ee04c0a。" >&2
+if [ "${HAS:-}" != "27c3c232" ]; then
+	echo "错误：设备上的 mtk-cam-isp.ko md5=${HAS:-取不到}，预期 27c3c232。" >&2
 	echo "      该构建才含 p_cq_cycle；旧构建里这个参数不存在。" >&2
 	echo "      先把带该参数的 ko 部署上去再跑本脚本，否则参数会被静默忽略、结果无意义：" >&2
 	echo "      scp out/isp_port/mtk-cam-isp.ko k50:/root/pkg/mods/mtk-cam-isp.ko.new \\" >&2

@@ -28,6 +28,17 @@ restore() {
 }
 trap restore EXIT INT TERM
 
+say "=== 0. 确保相机已上电（刚重启后 /dev/video0 还不存在）"
+if [ ! -e /dev/video0 ]; then
+	say "   /dev/video0 不在，先跑 camsv_up.sh"
+	sh /root/camsv_up.sh >/tmp/pd_probe_up.log 2>&1
+fi
+if [ ! -e /dev/video0 ]; then
+	say "   !! 上电失败，见 /tmp/pd_probe_up.log"
+	exit 1
+fi
+say "   /dev/video0 就绪"
+
 say "=== 1. 当前主图基线（确认相机本身是好的）"
 rm -f /root/pd_baseline.yuv
 timeout 25 v4l2-ctl -d /dev/video0 --stream-mmap --stream-count=2 \

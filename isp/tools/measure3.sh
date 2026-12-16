@@ -58,9 +58,16 @@ while [ "$i" -le "$REP" ]; do
 	echo "[$i/$REP] $LINE"
 	case "$LINE" in
 	*PASS*)  case "$LINE" in
-		*用时\ 2[0-9][0-9]s*|*用时\ 1[0-9][0-9]s*) SLOW=$((SLOW+1)) ;;
-		*) FAST=$((FAST+1)) ;;
-		esac ;;
+		*fps*) FPS=$(echo "$LINE" | sed -n 's/.*(\([0-9.]*\) fps).*/\1/p') ;;
+		*) FPS="" ;;
+		esac
+		# 用 fps 判定，而不是用时（不同帧数下用时不可比）
+		if [ -n "${FPS:-}" ]; then
+			FASTV=$(awk "BEGIN{print ($FPS >= 2.0)}")
+			if [ "$FASTV" = "1" ]; then FAST=$((FAST+1)); else SLOW=$((SLOW+1)); fi
+		else
+			SLOW=$((SLOW+1))
+		fi ;;
 	*) FAIL=$((FAIL+1)) ;;
 	esac
 	LIST="$LIST\n  [$i] $LINE"
